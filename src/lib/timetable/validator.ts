@@ -77,6 +77,11 @@ export type ValidatorInput = {
    * Optional for backward compatibility; omitting it disables the exemption.
    */
   linkedClassGroups?: Array<{ subjectIds: string[]; classIds: string[] }>;
+  /**
+   * Most lessons a class may have back-to-back within one block (breaks end a
+   * run). Omitted or 0 = no limit: a class may fill a whole block.
+   */
+  maxConsecutiveLessons?: number;
 };
 
 /**
@@ -685,6 +690,18 @@ function checkNoTripleConsecutiveLessons(
 ): void {
   const rule: ValidationRule = "NO_TRIPLE_CONSECUTIVE_LESSONS";
   let hasError = false;
+  const limit = input.maxConsecutiveLessons ?? 0;
+  if (!(limit >= 1)) { passed.add(rule); return; } // full blocks allowed
+
+  // breakAfter.has(k): a break separates lesson k and lesson k + 1 (1-based)
+  const lessonPositions = (input.templateColumns ?? [])
+    .filter((c) => c.slotType === "LESSON")
+    .map((c) => c.position)
+    .sort((a, b) => a - b);
+  const breakAfter = new Set<number>();
+  for (let k = 1; k < lessonPositions.length; k++) {
+    if (lessonPositions[k] !== lessonPositions[k - 1] + 1) breakAfter.add(k);
+  }
 
   // Group occupied periods per (classId, dayOfWeek), sorted
   const classDayPeriods = new Map<string, number[]>();
@@ -702,9 +719,9 @@ function checkNoTripleConsecutiveLessons(
     // Scan for runs of 3+
     let runLength = 1;
     for (let i = 1; i < unique.length; i++) {
-      if (unique[i] === unique[i - 1] + 1) {
+      if (unique[i] === unique[i - 1] + 1 && !breakAfter.has(unique[i - 1])) {
         runLength++;
-        if (runLength >= 3) {
+        if (runLength > limit) {
           // Found a run of at least 3 — record the violation at the third period
           const [classId, dayStr] = key.split("|");
           const cls = input.classes.find((c) => c.id === classId);
@@ -713,10 +730,10 @@ function checkNoTripleConsecutiveLessons(
           issues.push({
             rule,
             severity: "ERROR",
-            message: `${cls?.name ?? classId} has ${runLength} consecutive lessons on day ${day} (periods ${unique[i - runLength + 1]}–${unique[i]}) — maximum allowed is 2 (one double-block)`,
+            message: `${cls?.name ?? classId} has ${runLength} consecutive lessons on day ${day} (periods ${unique[i - runLength + 1]}–${unique[i]}) — maximum allowed is ${limit}`,
             affectedClasses: [classId],
             dayOfWeek: day,
-            period: unique[i - 2], // first period of the violating triple
+            period: unique[i - runLength + 1], // first period of the run
             details: { runLength, startPeriod: unique[i - runLength + 1], endPeriod: unique[i] },
           });
           hasError = true;

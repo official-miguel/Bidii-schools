@@ -1,13 +1,14 @@
 /**
  * API Route: POST /api/timetable/v2/generate
  *
- * Generates a versioned timetable draft using the CP-SAT constraint solver
- * (Google OR-Tools).  The solver is a complete solver — it either finds the
- * optimal solution in one call or proves the problem is infeasible.
- * No retry loop is used.
+ * Generates a versioned timetable draft with the built-in constraint solver
+ * (src/lib/timetable/solver). No external service is involved.
  *
- * Requires the timetable-solver Python service to be running.
- * Set TIMETABLE_SOLVER_URL in your environment (default: http://localhost:8080).
+ * The browser normally calls this twice (see solver/deviceRunner):
+ *   { phase: "prepare" }  → returns the solver input; nothing is saved
+ *   { engineResult }      → the result solved on the device; it is audited
+ *                           against a freshly built input, then saved
+ * A plain call with neither field solves on the server with the same solver.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -37,6 +38,11 @@ const schema = z.object({
   replaceVersionId: z.string().optional(),
   maxAttempts: z.number().int().min(1).max(20).optional().default(10),
   bypassPreChecks: z.boolean().optional().default(false),
+  // On-device generation (see lib/timetable/solver/deviceRunner):
+  //   phase "prepare"  → return the solver input instead of solving
+  //   engineResult     → a result solved on the device; audited before use
+  phase: z.enum(["prepare"]).optional(),
+  engineResult: z.unknown().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -438,14 +444,38 @@ async function _handlePost(req: NextRequest) {
     linkedClassGroups: linkedClassGroupsList,
   };
 
+  // Teachers of the other subjects in an elective group teach in the same
+  // period as the group's anchor subject, so the generator must keep them free
+  // of clashes and unavailability too.
+  const coTeachers = [...groupPayload.anchorRealKeyToCompositeKeys].map(([realKey, compositeKeys]) => {
+    const [classId, subjectId] = realKey.split(":");
+    const teacherIds = [
+      ...new Set(
+        compositeKeys
+          .flatMap((k) => groupPayload.fanOutMap.get(k) ?? [])
+          .map((e) => e.teacherId)
+          .filter(Boolean)
+      ),
+    ];
+    return { classId, subjectId, teacherIds };
+  });
+
+  const engineInput = {
+    ...validatorBase,
+    config: engineConfig,
+    linkedClassGroups: linkedClassGroupsList,
+    coTeachers,
+  };
+
+  // Step 1 of on-device generation: hand the prepared input to the browser.
+  if (opts.phase === "prepare") {
+    return NextResponse.json({ phase: "solve", engineInput });
+  }
+
   const result = await generateWithValidation(
-    {
-      ...validatorBase,
-      config: engineConfig,
-      linkedClassGroups: linkedClassGroupsList,
-    },
+    engineInput,
     validatorBase,
-    { maxAttempts: opts.maxAttempts }
+    { maxAttempts: opts.maxAttempts, deviceResult: opts.engineResult }
   );
 
   if (!result.success || !result.finalResult) {
@@ -702,7 +732,8 @@ async function _handlePost(req: NextRequest) {
     versionId,
     name: opts.name,
     slotCount: result.finalResult.slots.length,
-    solverStatus: "CP-SAT",
+    solverStatus: "LOCAL",
+    unplaced: (result.finalResult as { unplaced?: unknown }).unplaced,
     stats: result.finalResult.stats,
     warnings: result.finalResult.warnings,
     skippedNoTeacher: skippedNoTeacher.length > 0 ? skippedNoTeacher : undefined,

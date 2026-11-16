@@ -1,29 +1,20 @@
 /**
  * src/__tests__/timetable/cpSatEngine.test.ts
  *
- * Unit tests for the CpSatEngine TypeScript client.
- * All tests mock global.fetch — no live solver required.
+ * The integration point the rest of the timetable module calls.
+ * It used to be an HTTP client for a remote solver; it now solves locally,
+ * so these tests check the contract that callers rely on:
  *
- * Covers:
- *  - Payload field mapping (all CpSatInput fields → SolverRequest wire types)
- *  - Response mapping for OPTIMAL, FEASIBLE, UNKNOWN, INFEASIBLE statuses
- *  - Network error handling
- *  - Stats field passthrough vs recomputation
- *
- * Validates: Requirements 2.1–2.8, Properties P12, P13
+ *  - same input type in, same EngineResult shape out
+ *  - no network call is ever made
+ *  - locked slots, unavailability and double lessons are honoured
+ *  - failures come back as a result, never as a thrown error
  */
 
 import { generateTimetableViaCpSat, isSolverHealthy } from "../../lib/timetable/cpSatEngine";
 import type { CpSatInput } from "../../lib/timetable/cpSatEngine";
 import type { TemplateColumn } from "../../lib/timetable/deterministicEngine";
 import { TimetableSession, TimetableSlotType } from "@prisma/client";
-
-// jsdom doesn't provide fetch — install a stub on global so jest.spyOn works
-if (typeof (global as unknown as Record<string, unknown>).fetch === "undefined") {
-  (global as unknown as Record<string, unknown>).fetch = jest.fn();
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
 
 function makeTemplateColumns(count = 5): TemplateColumn[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -39,14 +30,7 @@ function makeTemplateColumns(count = 5): TemplateColumn[] {
 function minimalInput(overrides: Partial<CpSatInput> = {}): CpSatInput {
   return {
     subjects: [
-      {
-        id: "s1",
-        code: "MATH",
-        internalCode: 1,
-        name: "Mathematics",
-        doubleLesson: false,
-        requiresSpecialRoom: null,
-      },
+      { id: "s1", code: "MATH", internalCode: 1, name: "Mathematics", doubleLesson: false, requiresSpecialRoom: null },
     ],
     classes: [{ id: "c1", name: "1A", form: 1, stream: null, streamIndex: 0 }],
     teachers: [{ id: "t1", name: "Alice" }],
@@ -63,266 +47,109 @@ function minimalInput(overrides: Partial<CpSatInput> = {}): CpSatInput {
     },
     timeLimitSeconds: 30,
     linkedClassGroups: [],
-    maxConsecutiveLessons: 2,
-    preventUnintendedDoubles: true,
-    lockedSlots: [{ classId: "c1", subjectId: "s1", dayOfWeek: 1, period: 1 }],
-    previousSlots: [{ classId: "c1", subjectId: "s1", dayOfWeek: 1, period: 1 }],
     ...overrides,
   };
 }
 
-function makeSolverSlots(count = 3) {
-  return Array.from({ length: count }, (_, i) => ({
-    classId: "c1",
-    dayOfWeek: i + 1,
-    period: 1,
-    subjectId: "s1",
-    teacherId: "t1",
-    room: null,
-  }));
-}
+describe("generateTimetableViaCpSat — local solver contract", () => {
+  let fetchSpy: jest.Mock;
+  const g = global as unknown as Record<string, unknown>;
+  const originalFetch = g.fetch;
 
-function mockFetchOk(responseBody: object) {
-  return jest.spyOn(global, "fetch").mockResolvedValue({
-    ok: true,
-    json: async () => responseBody,
-    text: async () => JSON.stringify(responseBody),
-  } as Response);
-}
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
-
-describe("generateTimetableViaCpSat — payload serialisation", () => {
+  beforeEach(() => {
+    fetchSpy = jest.fn(() => { throw new Error("the generator must not use the network"); });
+    g.fetch = fetchSpy;
+  });
   afterEach(() => {
-    jest.restoreAllMocks();
+    g.fetch = originalFetch;
   });
 
-  it("serialises all required CpSatInput fields into the POST body", async () => {
-    let capturedBody: Record<string, unknown> | null = null;
-
-    jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
-      capturedBody = JSON.parse((init?.body as string) ?? "{}");
-      return {
-        ok: true,
-        json: async () => ({
-          status: "FEASIBLE",
-          slots: makeSolverSlots(3),
-          warnings: [],
-          stats: { totalLessonsScheduled: 3, totalLessonsRequired: 5, completionRate: 60 },
-        }),
-        text: async () => "",
-      } as Response;
-    });
-
-    const input = minimalInput();
-    await generateTimetableViaCpSat(input);
-
-    expect(capturedBody).not.toBeNull();
-    // Required top-level fields
-    expect(capturedBody!.subjects).toHaveLength(1);
-    expect(capturedBody!.classes).toHaveLength(1);
-    expect(capturedBody!.teachers).toHaveLength(1);
-    expect(capturedBody!.requirements).toHaveLength(1);
-    expect(capturedBody!.teacherAssignments).toHaveLength(1);
-    expect(capturedBody!.teacherUnavailability).toEqual([]);
-    expect(capturedBody!.sessionPreferences).toEqual([]);
-    expect(capturedBody!.templateColumns).toHaveLength(5);
-    expect(capturedBody!.operatingDays).toEqual([1, 2, 3, 4, 5]);
-    expect(capturedBody!.maxLessonsPerTeacherPerDay).toBe(6);
-    expect(capturedBody!.timeLimitSeconds).toBe(30);
-    // Phase 1 fields
-    expect(capturedBody!.linkedClassGroups).toEqual([]);
-    expect(capturedBody!.maxConsecutiveLessons).toBe(2);
-    expect(capturedBody!.preventUnintendedDoubles).toBe(true);
-    // Phase 1 locked / Phase 2 previous
-    expect(capturedBody!.lockedSlots).toEqual([{ classId: "c1", subjectId: "s1", dayOfWeek: 1, period: 1 }]);
-    expect(capturedBody!.previousSlots).toEqual([{ classId: "c1", subjectId: "s1", dayOfWeek: 1, period: 1 }]);
-  });
-
-  it("defaults lockedSlots and previousSlots to [] when omitted from input", async () => {
-    let capturedBody: Record<string, unknown> | null = null;
-
-    jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
-      capturedBody = JSON.parse((init?.body as string) ?? "{}");
-      return {
-        ok: true,
-        json: async () => ({
-          status: "OPTIMAL",
-          slots: makeSolverSlots(5),
-          warnings: [],
-          stats: {},
-        }),
-        text: async () => "",
-      } as Response;
-    });
-
-    const input = minimalInput();
-    delete (input as Partial<CpSatInput>).lockedSlots;
-    delete (input as Partial<CpSatInput>).previousSlots;
-
-    await generateTimetableViaCpSat(input);
-
-    expect(capturedBody!.lockedSlots).toEqual([]);
-    expect(capturedBody!.previousSlots).toEqual([]);
-  });
-});
-
-describe("generateTimetableViaCpSat — response mapping", () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it("returns success:true and mapped slots when status=OPTIMAL", async () => {
-    mockFetchOk({
-      status: "OPTIMAL",
-      slots: makeSolverSlots(5),
-      warnings: [],
-      stats: { totalLessonsScheduled: 5, totalLessonsRequired: 5, completionRate: 100 },
-    });
-
+  it("returns an EngineResult with every lesson placed and makes no network call", async () => {
     const result = await generateTimetableViaCpSat(minimalInput());
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(result.success).toBe(true);
+    expect(result.errors).toEqual([]);
     expect(result.slots).toHaveLength(5);
-    expect(result.slots[0]).toMatchObject({
-      classId: "c1",
-      subjectId: "s1",
-      teacherId: "t1",
+    expect(result.slots[0]).toMatchObject({ classId: "c1", subjectId: "s1", teacherId: "t1", room: null });
+    expect(result.stats).toMatchObject({
+      totalLessonsScheduled: 5,
+      totalLessonsRequired: 5,
+      completionRate: 100,
+      classesFullyScheduled: 1,
+      classesPartiallyScheduled: 0,
+      classesNotScheduled: 0,
     });
+    // one lesson a day — spread across the week
+    expect(new Set(result.slots.map((s) => s.dayOfWeek)).size).toBe(5);
   });
 
-  it("returns success:true when status=FEASIBLE", async () => {
-    mockFetchOk({
-      status: "FEASIBLE",
-      slots: makeSolverSlots(3),
-      warnings: ["partial"],
-      stats: { totalLessonsScheduled: 3, totalLessonsRequired: 5 },
-    });
-
-    const result = await generateTimetableViaCpSat(minimalInput());
-    expect(result.success).toBe(true);
-    expect(result.slots).toHaveLength(3);
-  });
-
-  it("returns success:true, empty slots, and time-limit warning when status=UNKNOWN and slots=[]", async () => {
-    mockFetchOk({
-      status: "UNKNOWN",
-      slots: [],
-      warnings: [],
-      stats: {},
-    });
-
-    const input = minimalInput();
-    const result = await generateTimetableViaCpSat(input);
-
-    expect(result.success).toBe(true);
-    expect(result.slots).toHaveLength(0);
-    const hasTimeLimitWarning = result.warnings.some((w) =>
-      w.toLowerCase().includes("time limit")
+  it("keeps locked slots in place, on top of the requirements", async () => {
+    const result = await generateTimetableViaCpSat(
+      minimalInput({
+        requirements: [{ classId: "c1", subjectId: "s1", lessonsPerWeek: 4 }],
+        lockedSlots: [{ classId: "c1", subjectId: "s1", dayOfWeek: 3, period: 4 }],
+      })
     );
-    expect(hasTimeLimitWarning).toBe(true);
+    expect(result.slots).toHaveLength(5);
+    expect(result.slots.some((s) => s.dayOfWeek === 3 && s.period === 4)).toBe(true);
   });
 
-  it("returns completionRate=0 and classesNotScheduled=input.classes.length when status=UNKNOWN and slots=[]", async () => {
-    mockFetchOk({
-      status: "UNKNOWN",
-      slots: [],
-      warnings: [],
-      stats: {},
-    });
+  it("never schedules a teacher while unavailable", async () => {
+    const teacherUnavailability = [1, 2, 3, 4, 5].flatMap((d) => [1, 2].map((p) => ({ teacherId: "t1", dayOfWeek: d, period: p })));
+    const result = await generateTimetableViaCpSat(minimalInput({ teacherUnavailability }));
+    expect(result.slots).toHaveLength(5);
+    expect(result.slots.every((s) => s.period >= 3)).toBe(true);
+  });
 
-    const input = minimalInput();
+  it("places double lessons as two consecutive periods", async () => {
+    const input = minimalInput({ requirements: [{ classId: "c1", subjectId: "s1", lessonsPerWeek: 2 }] });
+    input.subjects[0].doubleLesson = true;
     const result = await generateTimetableViaCpSat(input);
-
-    expect(result.stats.completionRate).toBe(0);
-    expect(result.stats.classesNotScheduled).toBe(input.classes.length);
+    expect(result.slots).toHaveLength(4);
+    for (const day of new Set(result.slots.map((s) => s.dayOfWeek))) {
+      const periods = result.slots.filter((s) => s.dayOfWeek === day).map((s) => s.period).sort();
+      expect(periods).toHaveLength(2);
+      expect(periods[1]).toBe(periods[0] + 1);
+    }
   });
 
-  it("returns success:false when status=INFEASIBLE and slots=[]", async () => {
-    mockFetchOk({
-      status: "INFEASIBLE",
-      slots: [],
-      warnings: [],
-      stats: {},
-    });
+  it("reports what could not be placed instead of failing", async () => {
+    const result = await generateTimetableViaCpSat(
+      minimalInput({ requirements: [{ classId: "c1", subjectId: "s1", lessonsPerWeek: 40 }] })
+    );
+    expect(result.success).toBe(true);
+    expect(result.slots.length).toBeGreaterThan(0);
+    expect(result.slots.length).toBeLessThanOrEqual(25);
+    expect(result.stats.totalLessonsRequired).toBe(40);
+    expect(result.warnings.some((w) => w.includes("short by"))).toBe(true);
+  });
 
-    const result = await generateTimetableViaCpSat(minimalInput());
-    expect(result.success).toBe(false);
+  it("warns and schedules nothing for a requirement with no teacher", async () => {
+    const result = await generateTimetableViaCpSat(minimalInput({ teacherAssignments: [] }));
+    expect(result.success).toBe(true);
     expect(result.slots).toHaveLength(0);
+    expect(result.warnings.some((w) => w.includes("No teacher assigned"))).toBe(true);
+    expect(result.stats.classesNotScheduled).toBe(1);
   });
 
-  it("returns success:false with TEACHER_ASSIGNMENT_VIOLATION error when solver returns HTTP error", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue({
-      ok: false,
-      status: 500,
-      text: async () => "Internal Server Error",
-    } as Response);
-
-    const result = await generateTimetableViaCpSat(minimalInput());
-    expect(result.success).toBe(false);
-    expect(result.errors[0]?.type).toBe("TEACHER_ASSIGNMENT_VIOLATION");
+  it("returns an empty timetable with a warning when the template has no lesson periods", async () => {
+    const input = minimalInput();
+    input.config.templateColumns = [];
+    const result = await generateTimetableViaCpSat(input);
+    expect(result.success).toBe(true);
+    expect(result.slots).toEqual([]);
+    expect(result.warnings.join(" ")).toContain("no LESSON columns");
   });
 
-  it("returns success:false when fetch throws a network error", async () => {
-    jest.spyOn(global, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
-
-    const result = await generateTimetableViaCpSat(minimalInput());
+  it("never throws on unusable input", async () => {
+    const result = await generateTimetableViaCpSat(null as unknown as CpSatInput);
     expect(result.success).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
-    expect(result.errors[0]?.type).toBe("TEACHER_ASSIGNMENT_VIOLATION");
-  });
-
-  it("uses solver stats.totalLessonsScheduled and totalLessonsRequired directly when provided", async () => {
-    mockFetchOk({
-      status: "FEASIBLE",
-      slots: makeSolverSlots(3), // 3 slots, but solver reports 10/20
-      warnings: [],
-      stats: {
-        totalLessonsScheduled: 10,
-        totalLessonsRequired: 20,
-        completionRate: 50,
-      },
-    });
-
-    const result = await generateTimetableViaCpSat(minimalInput());
-    // Stats from solver should be used directly, not recomputed from slot count
-    expect(result.stats.totalLessonsScheduled).toBe(10);
-    expect(result.stats.totalLessonsRequired).toBe(20);
-  });
-
-  it("passes through warnings from the solver response", async () => {
-    mockFetchOk({
-      status: "FEASIBLE",
-      slots: makeSolverSlots(3),
-      warnings: ["Warning A", "Warning B"],
-      stats: {},
-    });
-
-    const result = await generateTimetableViaCpSat(minimalInput());
-    expect(result.warnings).toContain("Warning A");
-    expect(result.warnings).toContain("Warning B");
   });
 });
 
 describe("isSolverHealthy", () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it("returns true when /health responds ok", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue({ ok: true } as Response);
-    const healthy = await isSolverHealthy(1000);
-    expect(healthy).toBe(true);
-  });
-
-  it("returns false when fetch throws", async () => {
-    jest.spyOn(global, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
-    const healthy = await isSolverHealthy(1000);
-    expect(healthy).toBe(false);
-  });
-
-  it("returns false when /health responds with non-ok status", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue({ ok: false } as Response);
-    const healthy = await isSolverHealthy(1000);
-    expect(healthy).toBe(false);
+  it("is always true — the generator is built in", async () => {
+    await expect(isSolverHealthy(1000)).resolves.toBe(true);
   });
 });

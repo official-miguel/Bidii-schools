@@ -228,6 +228,7 @@ export async function runBatchInvoicing(
     try {
       const txResult = await prisma.$transaction(async (tx) => {
         // Set RLS for this transaction
+        // SAFE: SET LOCAL cannot take bind parameters; the id is stripped to [A-Za-z0-9_-] before interpolation.
         await tx.$executeRawUnsafe(`SET LOCAL "app.current_school_id" = '${schoolId.replace(/[^a-zA-Z0-9_\-]/g, "")}'`);
         // If the student has an outstanding debt from previous terms, record it
         // as an opening balance entry on this new term's ledger so the bursar can
@@ -436,6 +437,7 @@ export async function createProratedInvoice(opts: {
   let invoiceNumber = "";
 
   await prisma.$transaction(async (tx) => {
+    // SAFE: SET LOCAL cannot take bind parameters; the id is stripped to [A-Za-z0-9_-] before interpolation.
     await tx.$executeRawUnsafe(`SET LOCAL "app.current_school_id" = '${schoolId.replace(/[^a-zA-Z0-9_\-]/g, "")}'`);
 
     invoiceNumber = await nextInvoiceNumber(tx, schoolId, invoicePrefix);

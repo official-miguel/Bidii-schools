@@ -28,7 +28,10 @@ type TeacherInfo = {
 
 type MeData = {
   id: string;
-  email: string;
+  /** Null for parents, who sign in by phone. */
+  email: string | null;
+  name?: string | null;
+  phone?: string | null;
   role: string;
   avatarUrl: string | null;
   teacher: TeacherInfo | null;
@@ -54,16 +57,16 @@ const AVATAR_COLORS = [
 ];
 
 function getColor(str: string) {
-  return AVATAR_COLORS[str.charCodeAt(0) % AVATAR_COLORS.length];
+  return AVATAR_COLORS[(str || "?").charCodeAt(0) % AVATAR_COLORS.length];
 }
 
-function getInitials(email: string, name?: string | null): string {
+function getInitials(email: string | null, name?: string | null): string {
   if (name) {
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
     return name.slice(0, 2).toUpperCase();
   }
-  return email.slice(0, 2).toUpperCase();
+  return (email ?? "?").slice(0, 2).toUpperCase();
 }
 
 function fmtDate(iso: string | null): string {
@@ -246,7 +249,7 @@ export default function MyProfilePage() {
     return <p className="text-sm text-danger">{error ?? "Profile not found."}</p>;
   }
 
-  const displayName = data.teacher?.fullName ?? data.email;
+  const displayName = data.teacher?.fullName ?? data.name ?? data.email ?? data.phone ?? "My account";
   const roleLabel   = ROLE_LABELS[data.role] ?? data.role;
 
   return (
@@ -285,7 +288,7 @@ export default function MyProfilePage() {
         <h3 className="text-xs font-semibold text-slate uppercase tracking-wide pt-3 pb-1">
           Account
         </h3>
-        <InfoRow icon={Mail}    label="Email address" value={data.email} />
+        <InfoRow icon={Mail}    label="Email address" value={data.email ?? "—"} />
         <InfoRow icon={Shield}  label="Role"          value={roleLabel} />
       </div>
 

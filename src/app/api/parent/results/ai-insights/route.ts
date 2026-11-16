@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
 
   const period = analysis.find((a) => a.period.id === body.periodId);
   if (!period) {
-    return NextResponse.json({ error: "No SMS-released results found for that period." }, { status: 404 });
+    return NextResponse.json({ error: "No released results found for that period." }, { status: 404 });
   }
   const comparePeriod = body.comparePeriodId
     ? analysis.find((a) => a.period.id === body.comparePeriodId)

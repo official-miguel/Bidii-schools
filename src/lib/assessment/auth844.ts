@@ -157,6 +157,12 @@ export async function resolveAssessmentActor(
       select: { id: true },
     });
     if (headedDept) {
+      // The department appointment defines what this HOD covers: an
+      // unscoped HOD row (subjectId null, e.g. from the demo seed) would
+      // otherwise extend it to every subject in the school.
+      for (let i = roles.length - 1; i >= 0; i--) {
+        if (roles[i].role === "HOD" && roles[i].subjectId === null && roles[i].learningAreaId === null) roles.splice(i, 1);
+      }
       const deptSubjects = await prisma.subject.findMany({
         where: { schoolId, departmentId: headedDept.id },
         select: { id: true },
@@ -174,6 +180,23 @@ export async function resolveAssessmentActor(
         });
       }
     }
+  }
+
+  // Same for class teachers: the Principal appoints them through
+  // SchoolClass.classTeacherId and nothing creates a CLASS_TEACHER
+  // AssessmentRole row. Synthesize one so the appointment counts; every check
+  // below limits it to classTeacherOfId.
+  if (teacherRow && classTeacherOfId && !roles.some((r) => r.role === "CLASS_TEACHER")) {
+    roles.push({
+      id: `synthetic-class-teacher-${classTeacherOfId}`,
+      role: "CLASS_TEACHER",
+      subjectId: null,
+      learningAreaId: null,
+      competencyUnitId: null,
+      frameworkId: "",
+      teacherId: teacherRow.id,
+      schoolId,
+    });
   }
 
   return {
@@ -225,7 +248,7 @@ export function canEnterMarks(actor: AssessmentActor, subjectId: string, classId
   if (actor.isPrincipal) return true;
   if (actor.teacherFullAccess) return true;
   if (hasRole(actor, "DIRECTOR", "EXAM_OFFICER")) return true;
-  if (actor.classTeacherOfId !== null && hasRole(actor, "CLASS_TEACHER")) return true;
+  if (isClassTeacherFor(actor, classId)) return true;
   if (hasRoleForSubject(actor, "SUBJECT_TEACHER", subjectId)) return true;
   // Fallback: teacher assigned via timetable (ClassSubjectTeacher / elective group)
   if (classId) {
@@ -236,12 +259,17 @@ export function canEnterMarks(actor: AssessmentActor, subjectId: string, classId
   return false;
 }
 
-export function canViewMarksheet(actor: AssessmentActor, subjectId?: string): boolean {
+/**
+ * @param classId When supplied, class-teacher and timetable grants count only
+ *   for that class: the Form 2 East Biology teacher may not read the Form 3
+ *   West Biology marksheet. HODs keep subject-wide read access.
+ */
+export function canViewMarksheet(actor: AssessmentActor, subjectId?: string, classId?: string): boolean {
   if (actor.user.role === "ADMIN_STAFF") return actor.adminCanView || actor.adminCanManage;
   if (actor.isPrincipal) return true;
   if (actor.teacherFullAccess) return true;
   if (hasRole(actor, "DIRECTOR", "EXAM_OFFICER")) return true;
-  if (actor.classTeacherOfId !== null && hasRole(actor, "CLASS_TEACHER")) return true;
+  if (isClassTeacherFor(actor, classId)) return true;
   if (subjectId && hasRoleForSubject(actor, "SUBJECT_TEACHER", subjectId)) return true;
   if (subjectId) {
     const isHodForSubject = actor.roles.some(
@@ -249,11 +277,57 @@ export function canViewMarksheet(actor: AssessmentActor, subjectId?: string): bo
     );
     if (isHodForSubject) return true;
     // Fallback: teacher assigned via timetable (ClassSubjectTeacher / elective group)
+    if (classId) return actor.assignedClassSubjectPairs.has(`${classId}::${subjectId}`);
     if (actor.assignedSubjectIds.has(subjectId)) return true;
   } else {
     if (hasRole(actor, "HOD")) return true;
-    // Fallback: any timetable assignment qualifies for the no-subjectId check
+    // Fallback: any timetable assignment (in this class, when one is given)
+    if (classId) {
+      for (const pair of actor.assignedClassSubjectPairs) if (pair.startsWith(`${classId}::`)) return true;
+      return false;
+    }
     if (actor.assignedSubjectIds.size > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Class-teacher grant. With a classId it holds only for the teacher's own
+ * class; without one (subject-wide actions such as adding a paper) it holds
+ * for any appointed class teacher, since their class takes every subject.
+ */
+function isClassTeacherFor(actor: AssessmentActor, classId?: string): boolean {
+  if (actor.classTeacherOfId === null || !hasRole(actor, "CLASS_TEACHER")) return false;
+  return !classId || classId === actor.classTeacherOfId;
+}
+
+/**
+ * CBE performance-level entry for one learning area in one class.
+ *
+ * Learning areas are not linked to subjects in the schema, so the timetable
+ * fallback matches a subject the teacher is assigned in that class by name or
+ * code (learning area "Mathematics" ↔ subject "Mathematics" / "MATH").
+ * `subjects` maps subjectId → { name, code } for the teacher's assigned subjects.
+ */
+export function canEnterCbeMarks(
+  actor: AssessmentActor,
+  learningArea: { id: string; name: string; code: string | null },
+  classId: string,
+  subjects: Map<string, { name: string; code: string | null }>,
+): boolean {
+  if (actor.user.role === "ADMIN_STAFF") return actor.adminCanManage;
+  if (actor.isPrincipal || actor.teacherFullAccess) return true;
+  if (hasRole(actor, "DIRECTOR", "EXAM_OFFICER")) return true;
+  if (isClassTeacherFor(actor, classId)) return true;
+  if (actor.roles.some((r) =>
+    (r.role === "SUBJECT_TEACHER" || r.role === "HOD") && r.learningAreaId === learningArea.id)) return true;
+  const norm = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
+  const areaKeys = new Set([norm(learningArea.name), norm(learningArea.code)].filter(Boolean));
+  for (const pair of actor.assignedClassSubjectPairs) {
+    const [cid, sid] = pair.split("::");
+    if (cid !== classId) continue;
+    const s = subjects.get(sid);
+    if (s && (areaKeys.has(norm(s.name)) || areaKeys.has(norm(s.code)))) return true;
   }
   return false;
 }
@@ -289,4 +363,46 @@ export function canReadPeriods(actor: AssessmentActor): boolean {
   // the teacher is legitimately using a CBE framework).
   if (actor.teacher !== null) return true;
   return canViewMarksheet(actor) || canAccessDashboard(actor);
+}
+
+/**
+ * Loads what canEnterCbeMarks needs for one learning area and returns a check
+ * per class. Use it once per request, then call the result for each
+ * student's class.
+ */
+export async function cbeEntryChecker(
+  actor: AssessmentActor,
+  learningAreaId: string,
+  schoolId: string,
+): Promise<(classId: string) => boolean> {
+  const [area, subjects] = await Promise.all([
+    prisma.learningArea.findFirst({
+      where: { id: learningAreaId, schoolId },
+      select: { id: true, name: true, code: true },
+    }),
+    actor.assignedSubjectIds.size
+      ? prisma.subject.findMany({
+          where: { id: { in: [...actor.assignedSubjectIds] }, schoolId },
+          select: { id: true, name: true, code: true },
+        })
+      : Promise.resolve([] as Array<{ id: string; name: string; code: string | null }>),
+  ]);
+  if (!area) return () => false;
+  const map = new Map(subjects.map((s) => [s.id, { name: s.name, code: s.code }]));
+  return (classId: string) => canEnterCbeMarks(actor, area, classId, map);
+}
+
+/**
+ * Adding, renaming or removing a paper changes the subject for every class,
+ * so it takes subject-level authority: principal, full-access staff, exam
+ * officer/director, the subject's HOD, or a teacher of that subject. Being a
+ * class teacher is not enough.
+ */
+export function canManagePapers(actor: AssessmentActor, subjectId: string): boolean {
+  if (actor.user.role === "ADMIN_STAFF") return actor.adminCanManage;
+  if (actor.isPrincipal || actor.teacherFullAccess) return true;
+  if (hasRole(actor, "DIRECTOR", "EXAM_OFFICER")) return true;
+  if (actor.roles.some((r) => (r.role === "HOD" || r.role === "SUBJECT_TEACHER") &&
+    (r.subjectId === subjectId || (r.role === "HOD" && r.subjectId === null)))) return true;
+  return actor.assignedSubjectIds.has(subjectId);
 }

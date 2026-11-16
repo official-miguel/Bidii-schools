@@ -13,9 +13,12 @@ async function maxStaffId(schoolId: string): Promise<number | null> {
 /// Smallest recycled numeric staff ID for this school, or null if none.
 async function smallestRecycledId(schoolId: string): Promise<string | null> {
   const rows = await prisma.$queryRaw<{ staffId: string }[]>`
-    SELECT "staffId" FROM "RecycledStaffId"
-    WHERE "schoolId" = ${schoolId}
-      AND "staffId" ~ '^[0-9]+$'
+    SELECT r."staffId" FROM "RecycledStaffId" r
+    WHERE r."schoolId" = ${schoolId}
+      AND r."staffId" ~ '^[0-9]+$'
+      -- An archived staff row keeps its ID, so it is free only once no
+      -- Teacher row (active or archived) holds it any more.
+      AND NOT EXISTS (SELECT 1 FROM "Teacher" t WHERE t."schoolId" = r."schoolId" AND t."staffId" = r."staffId")
     ORDER BY CAST("staffId" AS BIGINT) ASC
     LIMIT 1`;
   return rows[0]?.staffId ?? null;

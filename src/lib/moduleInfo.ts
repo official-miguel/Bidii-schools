@@ -47,6 +47,7 @@ export const MODULE_INFO: Record<
   RECORDS_ACHIEVEMENTS: { label: "Conduct & Recognition — Achievements", description: "Achievements, shared achievements, files, AI summaries",            hub: "student-life" },
   ANALYTICS:            { label: "Analytics",                 description: "School performance analytics and insights",                         hub: "administration" },
   LIBRARY:              { label: "Library",                   description: "Book catalogue, student library cards, borrowing, and fines",       hub: "academic" },
+  RESULTS_RELEASE:      { label: "Release exam results",      description: "Release an exam's results to the parent portal, or withdraw them",       hub: "communication" },
   HISTORY:              { label: "Archives",                  description: "Leavers and graduands: transferred, expelled, and graduated students, and staff who have left", hub: "archives" },
   ACCOMMODATION:        { label: "Accommodation",             description: "Dormitories, cubicles, beds, and student boarding allocations",     hub: "student-life" },
   ATTENDANCE:           { label: "Attendance",                description: "Take and review daily class attendance for any class",               hub: "academic" },

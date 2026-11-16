@@ -50,6 +50,7 @@ import {
   type LiveSlot, type ConflictEngineConfig, type ConflictSummary, type CellConflict,
 } from "@/lib/timetable/liveConflictDetector";
 import { TIMETABLE_NAV } from "@/lib/timetable/navItems";
+import { postWithDeviceSolve } from "@/lib/timetable/solver/deviceRunner";
 import {
   buildLevelLabelMap, levelLabelFor, classLevelLabel,
 } from "@/lib/curriculum/classLabels";
@@ -751,9 +752,8 @@ export default function BuilderPage() {
   async function handleAutoFix(classIds: string[]) {
     if (!versionId || !isDraftVersion) return;
     setAutoFixing(true);
-    const res  = await fetch(`/api/timetable/v2/versions/${versionId}/batch`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operations: [{ type: "AUTO_FIX", classIds }] }),
+    const res  = await postWithDeviceSolve(`/api/timetable/v2/versions/${versionId}/batch`, {
+      operations: [{ type: "AUTO_FIX", classIds }],
     });
     setAutoFixing(false);
     if (res.ok) loadSlots();
@@ -801,10 +801,10 @@ export default function BuilderPage() {
   async function handleReoptimize() {
     if (!versionId || !isDraftVersion) return;
     setReoptimizing(true); setError(null);
-    const res = await fetch(`/api/timetable/v2/versions/${versionId}/reoptimize`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
+    const res = await postWithDeviceSolve(
+      `/api/timetable/v2/versions/${versionId}/reoptimize`, {},
+      { remember: `reoptimize:${versionId}` }
+    );
     const data = await res.json();
     setReoptimizing(false);
     if (!res.ok) { setError(data.error ?? "Re-optimize failed."); return; }
@@ -814,9 +814,10 @@ export default function BuilderPage() {
   async function handleApplyReoptimize() {
     if (!versionId || !reoptPreview) return;
     setReoptApplying(true);
-    const res = await fetch(
-      `/api/timetable/v2/versions/${versionId}/reoptimize?apply=true`,
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) }
+    // Apply exactly the timetable that was previewed.
+    const res = await postWithDeviceSolve(
+      `/api/timetable/v2/versions/${versionId}/reoptimize?apply=true`, {},
+      { reuse: `reoptimize:${versionId}` }
     );
     setReoptApplying(false);
     setReoptPreview(null);

@@ -73,6 +73,19 @@ export async function POST(req: NextRequest) {
   if (!period || period.schoolId !== user.schoolId!) {
     return NextResponse.json({ error: "Period not found." }, { status: 404 });
   }
+  if (!period.resultsReleasedAt) {
+    return NextResponse.json(
+      { error: `Release  results first. Parents would get an SMS for results they cannot see in the app.` },
+      { status: 409 }
+    );
+  }
+
+  if (!period.resultsReleasedAt) {
+    return NextResponse.json(
+      { error: `Release ${period.name} results first — parents would get an SMS for results they cannot see in the app.` },
+      { status: 409 }
+    );
+  }
 
   const settings = await prisma.messagingSettings.findUnique({ where: { schoolId: user.schoolId! } });
   const closing  = closingLine ?? settings?.resultsClosing ?? "Thank you for your continued support.";

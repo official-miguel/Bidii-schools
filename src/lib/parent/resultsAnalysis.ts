@@ -67,11 +67,13 @@ export async function getResultsAnalysis(
   studentId: string
 ): Promise<PeriodAnalysis[]> {
   const periods = await prisma.assessmentPeriod.findMany({
-    where: { schoolId, resultsSmsSentAt: { not: null } },
+    // Released results only: parents never see an analysis for results the
+    // school has not released (release, not the SMS, is the gate).
+    where: { schoolId, resultsReleasedAt: { not: null } },
     orderBy: [{ academicYear: "asc" }, { term: "asc" }, { createdAt: "asc" }],
     select: {
       id: true, name: true, academicYear: true, term: true,
-      maxMarks: true, resultsSmsSentAt: true,
+      maxMarks: true, resultsSmsSentAt: true, resultsReleasedAt: true,
     },
   });
   if (periods.length === 0) return [];
@@ -182,7 +184,7 @@ export async function getResultsAnalysis(
 
     results.push({
       period: { id: period.id, name: period.name, academicYear: period.academicYear, term: period.term },
-      smsSentAt: period.resultsSmsSentAt!.toISOString(),
+      smsSentAt: (period.resultsSmsSentAt ?? period.resultsReleasedAt!).toISOString(),
       subjects,
       movements,
       overall: numericScores.length

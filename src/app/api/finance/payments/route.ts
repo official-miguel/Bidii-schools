@@ -39,6 +39,21 @@ export async function POST(req: NextRequest) {
   const student = await prisma.student.findFirst({ where: { id: studentId, schoolId, archivedAt: null }, select: { id: true, fullName: true } });
   if (!student) return NextResponse.json({ error: "Student not found." }, { status: 404 });
 
+  // The same bank slip or cheque entered twice would credit the family twice.
+  // Refuse a second live (not voided) payment with this method and reference.
+  if (reference) {
+    const existing = await prisma.payment.findFirst({
+      where: { schoolId, method, isVoided: false, reference: { equals: reference, mode: "insensitive" } },
+      select: { receiptNumber: true, student: { select: { fullName: true } } },
+    });
+    if (existing) {
+      return NextResponse.json(
+        { error: `Reference ${reference} is already recorded on receipt ${existing.receiptNumber} (${existing.student.fullName}). Void that receipt first if this is a correction.` },
+        { status: 409 }
+      );
+    }
+  }
+
   const settings = await prisma.financeSettings.findUnique({ where: { schoolId }, select: { receiptPrefix: true } });
   const prefix   = settings?.receiptPrefix ?? "REC-";
 
@@ -47,6 +62,7 @@ export async function POST(req: NextRequest) {
 
   try {
     await prisma.$transaction(async (tx) => {
+      // SAFE: SET LOCAL cannot take bind parameters; the id is stripped to [A-Za-z0-9_-] before interpolation.
       await tx.$executeRawUnsafe(`SET LOCAL "app.current_school_id" = '${schoolId.replace(/[^a-zA-Z0-9_\-]/g, "")}'`);
 
       receiptNumber = await nextReceiptNumber(tx, schoolId, prefix);

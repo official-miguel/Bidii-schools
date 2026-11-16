@@ -62,6 +62,7 @@ export async function voidLedgerEntry(
 
   // Match postLedgerEntry: scope the RLS session variable to this transaction.
   const safeSchoolId = schoolId.replace(/[^a-zA-Z0-9_\-]/g, "");
+  // SAFE: SET LOCAL cannot take bind parameters; the id is stripped to [A-Za-z0-9_-] before interpolation.
   await tx.$executeRawUnsafe(`SET LOCAL "app.current_school_id" = '${safeSchoolId}'`);
 
   // 1. Load the entry, bound to the caller's school so one school can never

@@ -15,6 +15,7 @@ import { validateTimetable, type ValidationReport } from "./validator";
 import type { ValidatorInput } from "./validator";
 import type { EngineResult } from "./deterministicEngine";
 import { generateTimetableViaCpSat, isSolverHealthy, type CpSatInput } from "./cpSatEngine";
+import { acceptDeviceResult } from "./solver/localSolver";
 
 // ─── Public types ────────────────────────────────────────────────────────────
 
@@ -24,6 +25,11 @@ export type RegenerationConfig = {
   onAttempt?: (attempt: number, result: EngineResult, validation: ValidationReport) => void;
   onSuccess?: (attempt: number, result: EngineResult, validation: ValidationReport) => void;
   onFailure?: (attempts: number, lastValidation: ValidationReport) => void;
+  /**
+   * A result already computed on the user's device (see solver/deviceRunner).
+   * Untrusted: it is audited against engineInput before use.
+   */
+  deviceResult?: unknown;
 };
 
 export type RegenerationResult = {
@@ -78,11 +84,30 @@ export async function generateWithValidation(
     };
   }
 
-  // Call CP-SAT solver (single attempt — no retry loop needed)
-  const solverResult = await generateTimetableViaCpSat({
-    ...engineInput,
-    timeLimitSeconds: Math.floor(mergedConfig.timeoutMs / 1_000),
-  });
+  // A result solved on the user's device is used only if it passes the hard-rule
+  // audit against THIS input; otherwise (or when none was sent) solve here.
+  const fromDevice =
+    mergedConfig.deviceResult !== undefined && mergedConfig.deviceResult !== null
+      ? acceptDeviceResult(engineInput, mergedConfig.deviceResult)
+      : null;
+
+  const solveHere = () =>
+    generateTimetableViaCpSat({
+      ...engineInput,
+      timeLimitSeconds: Math.floor(mergedConfig.timeoutMs / 1_000),
+    });
+
+  let solverResult = fromDevice ?? (await solveHere());
+
+  // A slow device may hit the time limit with lessons still unplaced. Solve
+  // once more here and keep whichever timetable is more complete, so the
+  // result does not depend on how fast the user's machine is.
+  if (fromDevice && fromDevice.solver.timedOut && fromDevice.unplaced.length > 0) {
+    const own = await solveHere();
+    if (own.success && own.stats.totalLessonsScheduled > fromDevice.stats.totalLessonsScheduled) {
+      solverResult = own;
+    }
+  }
 
   // Run the post-generation validator so the API can surface rule violations
   // to the admin as informational feedback.

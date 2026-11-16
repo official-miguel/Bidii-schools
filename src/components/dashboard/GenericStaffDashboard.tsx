@@ -30,6 +30,7 @@ export default async function GenericStaffDashboard({ user }: Props) {
     STUDENTS:             "/staff/students",
     LIBRARY:              "/staff/library",
     COMMUNICATION:        "/staff/communication",
+    RESULTS_RELEASE:      "/staff/communication/exam-results",
     CALENDAR:             "/staff/calendar",
     RECORDS_DISCIPLINE:   "/staff/records",
     RECORDS_ACHIEVEMENTS: "/staff/achievements",

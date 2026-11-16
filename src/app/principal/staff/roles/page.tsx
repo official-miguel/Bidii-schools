@@ -40,6 +40,7 @@ const PERM_GROUPS: { id: string; label: string; modules: string[]; adminSwitch?:
   { id: "students-academic", label: "Students & Academic", modules: ["SUBJECTS", "CLASSES", "STUDENTS"] },
   { id: "student-life",      label: "Student Life",        modules: ["ACCOMMODATION"] },
   { id: "communication",     label: "Communication",       modules: ["COMMUNICATION", "CALENDAR"] },
+  { id: "results-release",   label: "Release exam results", modules: ["RESULTS_RELEASE"] },
   { id: "leadership",        label: "Leadership",          modules: ["AI_TOOLS", "ANALYTICS", "REPORTS", "STAFF", "DEPARTMENTS", "HISTORY"], adminSwitch: true },
 ];
 
@@ -329,7 +330,7 @@ export default function StaffRolesPage() {
                         <div>
                           <p className="text-xs font-semibold text-foreground">Full Admin Access</p>
                           <p className="text-[10px] text-slate mt-0.5">
-                            Grants Manage across all 8 groups. Staff Roles &amp; Permissions management stays Principal-only.
+                            Grants Manage across every group. Staff Roles &amp; Permissions management stays Principal-only.
                           </p>
                         </div>
                         <button

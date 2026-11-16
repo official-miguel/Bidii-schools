@@ -316,11 +316,13 @@ export async function POST(req: NextRequest) {
         let remainder = availableSlots - slotsPerUnit * totalUnits;
 
         for (const subject of assignedSubjects) {
-          const units = subject.doubleLesson ? 2 : 1;
-          let lessons = slotsPerUnit * units;
+          // lessonsPerWeek is counted in LESSONS: for a double-lesson subject one
+          // lesson is a double block (2 periods), so its share of periods
+          // (2 × slotsPerUnit) is slotsPerUnit double blocks — not twice that.
+          let lessons = slotsPerUnit;
 
-          // Award one extra slot to this subject until the remainder runs out
-          if (remainder > 0) {
+          // Spare single periods go to single-lesson subjects only.
+          if (remainder > 0 && !subject.doubleLesson) {
             lessons += 1;
             remainder -= 1;
           }
@@ -476,9 +478,9 @@ export async function POST(req: NextRequest) {
           const key = `${classId}:${subject.id}`;
           if (existingKeys.has(key)) continue; // already configured — leave it
 
-          const units = subject.doubleLesson ? 2 : 1;
-          let lessons = slotsPerUnit * units;
-          if (remainder > 0) {
+          // Counted in lessons: a double-lesson subject's lesson is a 2-period block.
+          let lessons = slotsPerUnit;
+          if (remainder > 0 && !subject.doubleLesson) {
             lessons += 1;
             remainder -= 1;
           }

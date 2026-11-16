@@ -33,10 +33,15 @@ export async function POST(req: NextRequest) {
 
   const { borrowId, patronType, notes } = parsed.data;
 
+  // The card (for the student) and the copy (for its catalogue entry) are
+  // needed below: the waiting-reservation check and the circulation event.
   const borrow = await prisma.libraryBorrow.findFirst({
     where: { id: borrowId, schoolId: user.schoolId! },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  }) as any;
+    include: {
+      card: { select: { studentId: true } },
+      copy: { select: { catalogueId: true } },
+    },
+  });
   if (!borrow)           return NextResponse.json({ error: "Borrow record not found." }, { status: 404 });
   if (borrow.returnedAt) return NextResponse.json({ error: "Book already returned." }, { status: 409 });
 
@@ -51,7 +56,7 @@ export async function POST(req: NextRequest) {
     }, { status: 422 });
 
   // Block if a waiting reservation exists for this catalogue
-  const catalogueId = (borrow.copy as { catalogueId?: string } | null)?.catalogueId;
+  const catalogueId = borrow.copy?.catalogueId;
   if (catalogueId) {
     const waiting = await prisma.libraryReservation.findFirst({
       where: { catalogueId, schoolId: user.schoolId!, status: "PENDING" },

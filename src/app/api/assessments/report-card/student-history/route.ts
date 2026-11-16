@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { subjectFormWhere } from "@/lib/assessment/subjectScope";
+import { resolveAssessmentActor, canGenerateReportCard } from "@/lib/assessment/auth844";
 import {
   subjectScore,
   scoreToGrade,
@@ -43,11 +44,18 @@ export async function GET(req: NextRequest) {
     where: { id: studentId, schoolId: user.schoolId! },
     select: {
       id: true,
+      classId: true,
       schoolClass: { select: { form: true } },
     },
   });
   if (!student) {
     return NextResponse.json({ error: "Student not found." }, { status: 404 });
+  }
+
+  // Same access as the report card this chart sits on.
+  const actor = await resolveAssessmentActor(user, user.schoolId!);
+  if (!canGenerateReportCard(actor, student.classId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   // Resolve the active 8-4-4 framework.

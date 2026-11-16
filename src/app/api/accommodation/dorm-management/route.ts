@@ -210,6 +210,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Destination dormitory is at full capacity." }, { status: 409 });
     }
 
+    if (toCubicleId) {
+      const cubicle = await prisma.cubicle.findFirst({
+        where: { id: toCubicleId, dormId: toDormId, schoolId },
+        select: { name: true, capacity: true, _count: { select: { allocations: { where: { status: "CURRENT", studentId: { not: studentId } } } } } },
+      });
+      if (!cubicle) return NextResponse.json({ error: "That cubicle is not in the destination dormitory." }, { status: 404 });
+      if (cubicle._count.allocations >= cubicle.capacity) {
+        return NextResponse.json({ error: `Cubicle ${cubicle.name} is full (${cubicle._count.allocations}/${cubicle.capacity}).` }, { status: 409 });
+      }
+    }
+
     if (toSleepingPositionId) {
       const pos = await prisma.sleepingPosition.findFirst({
         where: { id: toSleepingPositionId, dormId: toDormId, schoolId },

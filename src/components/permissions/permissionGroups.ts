@@ -89,7 +89,7 @@ export interface PermissionGroup {
   hasAdminSwitch?: boolean;
 }
 
-// ── The 8 groups ──────────────────────────────────────────────────────────────
+// ── The groups ──────────────────────────────────────────────────────────────
 //
 // EXCLUDED from this screen (handled automatically by the resolver, never
 // shown as a manual toggle):
@@ -139,6 +139,13 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     id:      "communication",
     label:   "Communication",
     modules: ["COMMUNICATION", "CALENDAR"],
+  },
+  {
+    // Its own group so the Principal can hand out "release results to
+    // parents" without also granting messaging or exam setup.
+    id:      "results-release",
+    label:   "Release exam results",
+    modules: ["RESULTS_RELEASE"],
   },
   {
     id:      "archives",

@@ -76,6 +76,7 @@ export async function postLedgerEntry(
   // must inline the value. schoolId is always a CUID/UUID so we strip any
   // non-alphanumeric characters before interpolating to prevent injection.
   const safeSchoolId = payload.schoolId.replace(/[^a-zA-Z0-9_\-]/g, "");
+  // SAFE: SET LOCAL cannot take bind parameters; the id is stripped to [A-Za-z0-9_-] before interpolation.
   await tx.$executeRawUnsafe(`SET LOCAL "app.current_school_id" = '${safeSchoolId}'`);
 
   // 2. Insert the immutable ledger row

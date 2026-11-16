@@ -56,6 +56,9 @@ const bodySchema = z.object({
   operations: z.array(z.discriminatedUnion("type", [moveOp, deleteOp, addOp, autoFixOp]))
     .min(1)
     .max(200),
+  // On-device generation for AUTO_FIX — see lib/timetable/solver/deviceRunner
+  phase: z.enum(["prepare"]).optional(),
+  engineResult: z.unknown().optional(),
 });
 
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -89,7 +92,13 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const applied: string[] = [];
   const errors: string[] = [];
 
+  // "prepare" changes nothing: it only returns the solver input for the
+  // first AUTO_FIX operation so the browser can solve it.
+  const preparing = body.data.phase === "prepare";
+  let deviceResult: unknown = body.data.engineResult;
+
   for (const op of body.data.operations) {
+    if (preparing && op.type !== "AUTO_FIX") continue;
     try {
       if (op.type === "DELETE") {
         await prisma.$executeRaw`
@@ -332,7 +341,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           linkedClassGroups: [],
         };
 
-        const regen = await generateWithValidation(cpSatInput, validatorInput);
+        if (preparing) {
+          return NextResponse.json({ phase: "solve", engineInput: cpSatInput });
+        }
+
+        const regen = await generateWithValidation(cpSatInput, validatorInput, { deviceResult });
+        deviceResult = undefined; // a device result belongs to the first AUTO_FIX only
 
         if (regen.aborted) {
           errors.push(
@@ -366,6 +380,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     } catch (e) {
       errors.push(`Operation failed: ${(e as Error).message}`);
     }
+  }
+
+  // Nothing to solve on the device — tell the browser to send the batch as usual.
+  if (preparing) {
+    return NextResponse.json({ phase: "skip" });
   }
 
   // Write audit log

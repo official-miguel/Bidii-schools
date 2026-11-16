@@ -29,15 +29,16 @@ export default function CommunicationShell({ base, canManage, children, onNewMes
           <h1 className="font-display text-2xl font-semibold text-foreground">Communication</h1>
           <p className="text-sm text-slate mt-0.5">Send messages to parents, staff, and custom groups</p>
         </div>
-        {canManage && (
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href={`${base}/exam-results`}
-              className="hidden sm:flex items-center gap-1.5 rounded-lg border border-border text-sm font-medium px-3 py-2 text-foreground hover:bg-background transition-colors"
-            >
-              <BarChart2 className="w-4 h-4" aria-hidden />
-              <span>Exam Results</span>
-            </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Everyone sees Exam Results: it shows which exams are released to parents. */}
+          <Link
+            href={`${base}/exam-results`}
+            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-border text-sm font-medium px-3 py-2 text-foreground hover:bg-background transition-colors"
+          >
+            <BarChart2 className="w-4 h-4" aria-hidden />
+            <span>Exam Results</span>
+          </Link>
+          {canManage && (
             <button
               onClick={onNewMessage}
               className="flex items-center gap-2 rounded-lg bg-royal text-white text-sm font-semibold px-4 py-2.5 hover:bg-royal-light transition-colors shadow-sm"
@@ -45,8 +46,8 @@ export default function CommunicationShell({ base, canManage, children, onNewMes
               <Plus className="w-4 h-4" aria-hidden />
               New Message
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <OfflineQueueBanner />
@@ -74,8 +75,7 @@ export default function CommunicationShell({ base, canManage, children, onNewMes
           );
         })}
         {/* Exam Results tab on mobile */}
-        {canManage && (
-          <Link
+        <Link
             href={`${base}/exam-results`}
             className={`sm:hidden shrink-0 flex items-center gap-1.5 px-5 py-3 text-sm font-medium border-b-2 transition-colors ${
               pathname.startsWith(`${base}/exam-results`)
@@ -86,7 +86,6 @@ export default function CommunicationShell({ base, canManage, children, onNewMes
             <BarChart2 className="w-4 h-4" aria-hidden />
             Results
           </Link>
-        )}
       </div>
 
       {children}

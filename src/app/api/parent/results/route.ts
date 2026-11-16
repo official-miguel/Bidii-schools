@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
   // 3. Query all AssessmentPeriod records for the school ordered by
   //    academicYear DESC, term DESC
   const periods = await prisma.assessmentPeriod.findMany({
-    where:   { schoolId: parent.schoolId },
+    where:   { schoolId: parent.schoolId, resultsReleasedAt: { not: null } }, // only results the school has released
     orderBy: [
       { academicYear: "desc" },
       { term: "desc" },

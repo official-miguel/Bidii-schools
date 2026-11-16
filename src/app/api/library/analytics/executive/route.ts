@@ -365,7 +365,7 @@ export async function GET(req: NextRequest) {
     },
   };
 
-  const etag = `"${createHash("sha1").update(JSON.stringify({ kpi, days })).digest("hex").slice(0, 16)}"`;
+  const etag = `"${createHash("sha1").update(JSON.stringify({ kpi: body.kpis, days })).digest("hex").slice(0, 16)}"`;
   if (req.headers.get("if-none-match") === etag) {
     return new NextResponse(null, { status: 304, headers: { ETag: etag, "Cache-Control": "private, max-age=300" } });
   }

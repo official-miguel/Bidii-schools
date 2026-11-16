@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const actor = await resolveAssessmentActor(user, user.schoolId!);
-  if (!canViewMarksheet(actor)) {
+  if (!canViewMarksheet(actor, undefined, classId)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

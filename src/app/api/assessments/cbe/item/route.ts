@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolveAssessmentActor } from "@/lib/assessment/auth844";
+import { resolveAssessmentActor, cbeEntryChecker } from "@/lib/assessment/auth844";
 import { resolveActiveFramework } from "@/lib/assessment/resolveFramework";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -53,24 +53,8 @@ export async function PUT(req: NextRequest) {
   // adminCanManage/teacherFullAccess cover Full Admin Access holders (ADMIN_STAFF
   // or TEACHER with ASSESSMENTS canManage) — without them, a full admin who can
   // save every other mark type would 403 specifically on CBE performance levels.
-  const isPrincipalOrBroadRole = actor.isPrincipal ||
-    actor.adminCanManage ||
-    actor.teacherFullAccess ||
-    actor.roles.some((r) =>
-      r.role === "DIRECTOR" || r.role === "EXAM_OFFICER" ||
-      (r.role === "CLASS_TEACHER" && actor.classTeacherOfId !== null)
-    );
-
-  const isScopedTeacher = actor.roles.some(
-    (r) =>
-      (r.role === "SUBJECT_TEACHER" || r.role === "HOD") &&
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r as any).learningAreaId === learningAreaId
-  );
-
-  if (!isPrincipalOrBroadRole && !isScopedTeacher) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  // Access is per class: checked once the student's class is known.
+  const canEnterFor = await cbeEntryChecker(actor, learningAreaId, user.schoolId!);
 
   const [period, cbeFramework] = await Promise.all([
     db.assessmentPeriod.findFirst({
@@ -89,10 +73,13 @@ export async function PUT(req: NextRequest) {
   // Validate student belongs to school.
   const student = await prisma.student.findFirst({
     where: { id: studentId, schoolId: user.schoolId! },
-    select: { id: true },
+    select: { id: true, classId: true },
   });
   if (!student) {
     return NextResponse.json({ error: "Student not found.", code: "NOT_FOUND" }, { status: 404 });
+  }
+  if (!canEnterFor(student.classId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const enteredById = actor.teacher?.id ?? null;

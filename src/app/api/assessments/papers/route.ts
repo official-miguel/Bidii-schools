@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolveAssessmentActor, canEnterMarks } from "@/lib/assessment/auth844";
+import { resolveAssessmentActor, canManagePapers } from "@/lib/assessment/auth844";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = prisma as any;
@@ -79,10 +79,7 @@ export async function POST(req: NextRequest) {
   // Any teacher who can enter marks for this subject may also create paper
   // columns for it — they need the paper to exist before they can type scores.
   // Principals, HODs, Exam Officers and Directors can manage papers for any subject.
-  const canManage =
-    actor.isPrincipal ||
-    actor.roles.some((r) => ["HOD", "EXAM_OFFICER", "DIRECTOR"].includes(r.role)) ||
-    canEnterMarks(actor, subjectId);
+  const canManage = canManagePapers(actor, subjectId);
   if (!canManage) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -160,10 +157,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Paper not found." }, { status: 404 });
   }
 
-  const canManage =
-    actor.isPrincipal ||
-    actor.roles.some((r) => ["HOD", "EXAM_OFFICER", "DIRECTOR"].includes(r.role)) ||
-    canEnterMarks(actor, paper.subjectId);
+  const canManage = canManagePapers(actor, paper.subjectId);
   if (!canManage) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -217,10 +211,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Paper not found." }, { status: 404 });
   }
 
-  const canManage =
-    actor.isPrincipal ||
-    actor.roles.some((r) => ["HOD", "EXAM_OFFICER", "DIRECTOR"].includes(r.role)) ||
-    canEnterMarks(actor, paper.subjectId);
+  const canManage = canManagePapers(actor, paper.subjectId);
   if (!canManage) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

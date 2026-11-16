@@ -327,9 +327,13 @@ export async function POST(req: NextRequest) {
   for (let attempt = 0; attempt < 5; attempt++) {
     // 1. Check for a recycled staff ID (smallest available)
     const recycledRows = await prisma.$queryRaw<{ id: string; staffId: string }[]>`
-      SELECT "id", "staffId" FROM "RecycledStaffId"
-      WHERE "schoolId" = ${schoolId}
-        AND "staffId" ~ '^[0-9]+$'
+      SELECT r."id", r."staffId" FROM "RecycledStaffId" r
+      WHERE r."schoolId" = ${schoolId}
+        AND r."staffId" ~ '^[0-9]+$'
+        -- An archived staff row keeps its ID, so it is free only once no
+        -- Teacher row (active or archived) holds it. Without this, one
+        -- archive made every later "add staff" retry the same taken ID.
+        AND NOT EXISTS (SELECT 1 FROM "Teacher" t WHERE t."schoolId" = r."schoolId" AND t."staffId" = r."staffId")
       ORDER BY CAST("staffId" AS BIGINT) ASC
       LIMIT 1`;
 

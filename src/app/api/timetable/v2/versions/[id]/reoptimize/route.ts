@@ -26,6 +26,9 @@ type Ctx = { params: { id: string } };
 const schema = z.object({
   classIds: z.array(z.string()).optional(),
   reason: z.string().trim().max(300).optional(),
+  // On-device generation — see lib/timetable/solver/deviceRunner
+  phase: z.enum(["prepare"]).optional(),
+  engineResult: z.unknown().optional(),
 });
 
 export type DiffStatus = "unchanged" | "changed" | "added" | "removed" | "locked";
@@ -262,8 +265,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     linkedClassGroups: [],
   };
 
-  // Call CP-SAT via generateWithValidation
-  const regen = await generateWithValidation(cpSatInput, validatorInput);
+  // Step 1 of on-device generation: hand the prepared input to the browser.
+  if (body.data.phase === "prepare") {
+    return NextResponse.json({ phase: "solve", engineInput: cpSatInput });
+  }
+
+  // Solve (or audit the result solved on the device) and validate
+  const regen = await generateWithValidation(cpSatInput, validatorInput, {
+    deviceResult: body.data.engineResult,
+  });
 
   if (regen.aborted) {
     return NextResponse.json(

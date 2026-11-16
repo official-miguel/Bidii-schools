@@ -115,7 +115,10 @@ export async function POST(req: NextRequest) {
 
   // Block allocation if the dorm is already at or above capacity
   // (only enforced when the dorm has sleeping positions configured)
-  if (dorm.totalCapacity > 0 && dorm._count.allocations >= dorm.totalCapacity) {
+  const alreadyHere = await prisma.allocationRecord.count({
+    where: { studentId, dormId, schoolId, status: "CURRENT" },
+  });
+  if (dorm.totalCapacity > 0 && dorm._count.allocations - alreadyHere >= dorm.totalCapacity) {
     return NextResponse.json(
       {
         error: `${dorm.name} is at full capacity (${dorm._count.allocations}/${dorm.totalCapacity} positions occupied). Free up a space or add more beds before allocating another student.`,
@@ -137,6 +140,39 @@ export async function POST(req: NextRequest) {
         { error: "This sleeping position is already occupied." },
         { status: 409 }
       );
+    }
+  }
+
+  // A cubicle or bed must belong to this dorm and still have room. The
+  // student's own current place does not count against it (re-allocating
+  // within the same cubicle is a move, not an extra student).
+  const notThisStudent = { status: "CURRENT" as const, studentId: { not: studentId } };
+  if (cubicleId) {
+    const cubicle = await prisma.cubicle.findFirst({
+      where: { id: cubicleId, dormId, schoolId },
+      select: { name: true, capacity: true, _count: { select: { allocations: { where: notThisStudent } } } },
+    });
+    if (!cubicle) {
+      return NextResponse.json({ error: "That cubicle is not in this dormitory." }, { status: 404 });
+    }
+    if (cubicle._count.allocations >= cubicle.capacity) {
+      return NextResponse.json(
+        { error: `Cubicle ${cubicle.name} is full (${cubicle._count.allocations}/${cubicle.capacity}).` },
+        { status: 409 }
+      );
+    }
+  }
+  if (bedId) {
+    const bed = await prisma.bed.findFirst({
+      where: { id: bedId, dormId, schoolId, ...(cubicleId ? { cubicleId } : {}) },
+      select: { label: true, bedType: true, customOccupancy: true, _count: { select: { allocations: { where: notThisStudent } } } },
+    });
+    if (!bed) {
+      return NextResponse.json({ error: "That bed is not in this dormitory." }, { status: 404 });
+    }
+    const bedCapacity = bed.bedType === "DOUBLE_DECKER" ? 2 : bed.bedType === "CUSTOM" ? (bed.customOccupancy ?? 1) : 1;
+    if (bed._count.allocations >= bedCapacity) {
+      return NextResponse.json({ error: `Bed ${bed.label} is already taken.` }, { status: 409 });
     }
   }
 

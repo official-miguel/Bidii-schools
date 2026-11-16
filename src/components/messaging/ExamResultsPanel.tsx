@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { royalCardClass } from "@/components/ui";
 import ExamResultsProgress from "./ExamResultsProgress";
+import ResultsReleasePanel, { type ReleasePeriod } from "./ResultsReleasePanel";
 
 interface Period { id: string; name: string; academicYear: string; term: number | null }
 interface Summary { totalStudents: number; withContact: number; withoutContact: number; period: Period }
@@ -23,6 +24,11 @@ export default function ExamResultsPanel({ canManage }: Props) {
   const [sending, setSending]               = useState(false);
   const [batchId, setBatchId]               = useState<string | null>(null);
   const [error, setError]                   = useState("");
+  const [released, setReleased]             = useState<Set<string>>(new Set());
+  const onReleaseChange = useCallback((list: ReleasePeriod[]) => {
+    setReleased(new Set(list.filter((p) => p.releasedAt).map((p) => p.id)));
+  }, []);
+  const periodReleased = !!periodId && released.has(periodId);
 
   useEffect(() => {
     fetch("/api/assessments/periods")
@@ -93,6 +99,8 @@ export default function ExamResultsPanel({ canManage }: Props) {
         <h1 className="font-display text-2xl font-semibold text-foreground mb-1">Exam Results Messaging</h1>
         <p className="text-sm text-slate">Send each student&apos;s results directly to their parent&apos;s phone.</p>
       </div>
+
+      <ResultsReleasePanel onChange={onReleaseChange} />
 
       {/* Period selector */}
       <div className={`${royalCardClass} p-5 space-y-4`}>
@@ -203,11 +211,14 @@ export default function ExamResultsPanel({ canManage }: Props) {
             </div>
           </div>
 
+          {!periodReleased && (
+            <p className="text-sm text-warn">Release this exam&apos;s results first (above), so parents can open them in the app when the SMS arrives.</p>
+          )}
           {error && <p className="text-sm text-danger">{error}</p>}
 
           <button
             onClick={handleSendAll}
-            disabled={sending || !summary.withContact}
+            disabled={sending || !summary.withContact || !periodReleased}
             className="rounded-md bg-royal text-white text-sm font-medium px-5 py-2.5 hover:bg-royal-light transition-colors disabled:opacity-60 shadow-sm"
           >
             {sending ? "Starting…" : `Send results to ${summary.withContact} parent${summary.withContact !== 1 ? "s" : ""}`}

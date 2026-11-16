@@ -38,9 +38,10 @@ export async function GET() {
     return NextResponse.json({ children: [] });
   }
 
-  // Find the current period.
+  // Latest period whose results have been released to parents.
   const currentPeriod = await db.assessmentPeriod.findFirst({
-    where: { schoolId: user.schoolId!, isCurrent: true },
+    where: { schoolId: user.schoolId!, resultsReleasedAt: { not: null } },
+    orderBy: { resultsReleasedAt: "desc" },
     select: { id: true, name: true },
   }) as { id: string; name: string } | null;
 

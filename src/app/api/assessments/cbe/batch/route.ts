@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolveAssessmentActor } from "@/lib/assessment/auth844";
+import { resolveAssessmentActor, cbeEntryChecker } from "@/lib/assessment/auth844";
 import { resolveActiveFramework } from "@/lib/assessment/resolveFramework";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,24 +50,8 @@ export async function POST(req: NextRequest) {
   const learningAreaId = subStrand.strand.learningAreaId;
   const actor = await resolveAssessmentActor(user, user.schoolId!);
 
-  // adminCanManage/teacherFullAccess cover Full Admin Access holders (ADMIN_STAFF
-  // or TEACHER with ASSESSMENTS canManage) — see cbe/item/route.ts for the same check.
-  const isPrincipalOrBroadRole = actor.isPrincipal ||
-    actor.adminCanManage ||
-    actor.teacherFullAccess ||
-    actor.roles.some((r) =>
-      r.role === "DIRECTOR" || r.role === "EXAM_OFFICER" ||
-      (r.role === "CLASS_TEACHER" && actor.classTeacherOfId !== null)
-    );
-  const isScopedTeacher = actor.roles.some(
-    (r) =>
-      (r.role === "SUBJECT_TEACHER" || r.role === "HOD") &&
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r as any).learningAreaId === learningAreaId
-  );
-  if (!isPrincipalOrBroadRole && !isScopedTeacher) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  // Access is per class: checked for every student's class below.
+  const canEnterFor = await cbeEntryChecker(actor, learningAreaId, user.schoolId!);
 
   // Periods are shared across every framework — validate them plainly, and
   // resolve the CBE framework separately (still needed to scope the write).
@@ -88,9 +72,14 @@ export async function POST(req: NextRequest) {
   const uniqueStudentIds = [...new Set(items.map((i) => i.studentId))];
   const students = await prisma.student.findMany({
     where: { id: { in: uniqueStudentIds }, schoolId: user.schoolId! },
-    select: { id: true },
+    select: { id: true, classId: true },
   });
   const validStudentIds = new Set(students.map((s) => s.id));
+  for (const cid of new Set(students.map((s) => s.classId))) {
+    if (!canEnterFor(cid)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+  }
 
   // Collect all validation errors before writing anything.
   const errors: Array<{ index: number; message: string }> = [];

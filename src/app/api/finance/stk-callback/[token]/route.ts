@@ -227,6 +227,7 @@ export async function POST(
   let paymentId: string | null = null;
   try {
     await prisma.$transaction(async (tx) => {
+      // SAFE: SET LOCAL cannot take bind parameters; the id is stripped to [A-Za-z0-9_-] before interpolation.
       await tx.$executeRawUnsafe(
         `SET LOCAL "app.current_school_id" = '${schoolId.replace(/[^a-zA-Z0-9_\-]/g, "")}'`
       );

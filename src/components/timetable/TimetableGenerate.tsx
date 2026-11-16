@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { PageHeader, ErrorBanner, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 import { buildLevelLabelMap, levelLabelFor } from "@/lib/curriculum/classLabels";
+import { postWithDeviceSolve } from "@/lib/timetable/solver/deviceRunner";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type SchoolClass = {
@@ -249,10 +250,8 @@ export default function TimetableGenerate({ basePath }: TimetableGenerateProps) 
         bypassPreChecks: preCheck?.canProceed ?? false,
       };
       if (!scopeAll && selClassIds.size > 0) body.classIds = [...selClassIds];
-      const res = await fetch("/api/timetable/v2/generate", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      // Solved on this device in a background worker; the server checks and saves.
+      const res = await postWithDeviceSolve("/api/timetable/v2/generate", body);
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Generation failed");

@@ -2372,6 +2372,8 @@ enum Module {
   ASSESSMENT_FRAMEWORK
   /// Library catalogue, student library cards, borrowing, and fines.
   LIBRARY
+  /// Release exam results to the parent portal (per exam period).
+  RESULTS_RELEASE
   /// Lifecycle history: graduated, transferred, and expelled students; transferred staff.
   HISTORY
   /// Accommodation module: dormitories, cubicles, beds, and student boarding allocations.
@@ -2618,6 +2620,11 @@ model AssessmentPeriod {
   /// Analysis tile — parents only see AI analysis for a period once the
   /// school has actually notified them their child's results are out.
   resultsSmsSentAt DateTime?
+  /// Set when results for this period are released to parents. Until then
+  /// the parent portal does not show this period at all.
+  resultsReleasedAt   DateTime?
+  /// User who released them (shown on the Exam Results page).
+  resultsReleasedById String?
   school         School                    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   items          AssessmentItem[]
   reportRemarks  ReportRemark[]

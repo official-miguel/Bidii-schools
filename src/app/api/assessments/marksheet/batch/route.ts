@@ -221,6 +221,7 @@ export async function POST(req: NextRequest) {
         // is concerned and made every batch save fail. Column-list targeting
         // matches any unique index/constraint over these columns regardless
         // of its name, so it works without depending on the naming drift.
+        // SAFE: see the note above — the VALUES list varies in length and every value is bound via $N placeholders.
         await tx.$executeRawUnsafe(
           `INSERT INTO "AssessmentItem"
            ("id","schoolId","frameworkId","periodId","studentId","paperId","subjectId",
