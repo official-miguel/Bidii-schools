@@ -1,7 +1,9 @@
 /**
  * src/lib/email.ts
  *
- * Two-tier email delivery:
+ * Bidii's own account emails go through Resend (src/lib/mailer.ts) when
+ * RESEND_API_KEY is set. Until then, the older two-tier SMTP delivery below
+ * is used as a fallback:
  *
  * Tier 1 — School SMTP: if the school has configured its own SMTP credentials
  *   under Settings → Email (SMTP), emails are sent from that account.
@@ -19,6 +21,8 @@
 import nodemailer from "nodemailer";
 import { getSchoolIntegrationKey } from "./integrations";
 import { prisma } from "./prisma";
+import { resendConfigured, sendTemplate } from "./mailer";
+import { staffWelcome } from "@/emails/templates";
 
 // ---------------------------------------------------------------------------
 // SMTP config resolution
@@ -111,14 +115,30 @@ export interface WelcomeEmailPayload {
 }
 
 export async function sendWelcomeEmail(payload: WelcomeEmailPayload): Promise<void> {
-  const cfg = await resolveSmtpConfig(payload.schoolId);
-  if (!cfg) return; // no email configured at any tier — silently skip
-
   const loginUrl =
     payload.loginUrl ??
-    (process.env.NEXT_PUBLIC_APP_URL
-      ? `${process.env.NEXT_PUBLIC_APP_URL}/login`
-      : "https://bidii.school/login");
+    `${(process.env.NEXT_PUBLIC_APP_URL ?? "https://app.bidiischools.co.ke").replace(/\/$/, "")}/login`;
+
+  // Preferred: the branded Bidii email through Resend, from Bidii's own domain.
+  if (resendConfigured()) {
+    await sendTemplate(
+      staffWelcome,
+      payload.recipientEmail,
+      {
+        name:          payload.recipientName,
+        schoolName:    payload.schoolName,
+        email:         payload.recipientEmail,
+        firstPassword: payload.temporaryPassword,
+        loginUrl,
+      },
+      { tag: "account_staff-welcome" }
+    );
+    return;
+  }
+
+  // Fallback while Resend is not configured: the school's or platform SMTP.
+  const cfg = await resolveSmtpConfig(payload.schoolId);
+  if (!cfg) return; // no email configured at any tier — silently skip
 
   const html = buildWelcomeHtml({
     schoolName:        payload.schoolName,
