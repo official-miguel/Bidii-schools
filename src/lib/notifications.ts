@@ -22,7 +22,10 @@ export type NotificationType =
   | "FEES_PAYMENT"
   | "FINANCE_TRANSACTION"
   | "DIARY_POSTED"
-  | "PRINCIPAL_ALERT";
+  | "PRINCIPAL_ALERT"
+  /// Password changed, login from a new device, or sign-in paused after
+  /// repeated wrong passwords (src/lib/security-alerts.ts).
+  | "SECURITY_ALERT";
 
 export interface NotifyInput {
   schoolId: string;

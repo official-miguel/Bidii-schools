@@ -26,6 +26,7 @@ import {
   getCurrentUser,
 } from "@/lib/auth";
 import { tdAuthEnabled } from "@/lib/td-auth";
+import { alertPasswordChanged, changeFollowsReset } from "@/lib/security-alerts";
 
 const schema = z.object({
   newPassword: z
@@ -120,6 +121,10 @@ export async function POST(req: NextRequest) {
 
   const newHash = await hashPassword(newPassword);
 
+  // Alert the owner unless this is them setting their first password: a
+  // change after a reset (or a voluntary one) is the event worth knowing about.
+  const shouldAlert = !user.mustChangePassword || (await changeFollowsReset(user.id));
+
   // Save new password and clear the force-change flag
   await prisma.user.update({
     where: { id: user.id },
@@ -140,5 +145,12 @@ export async function POST(req: NextRequest) {
     path:     "/",
     maxAge:   Math.floor(SESSION_TTL_MS / 1000),
   });
+
+  if (shouldAlert) {
+    await alertPasswordChanged(
+      { id: user.id, email: user.email, role: user.role, schoolId: user.schoolId },
+      req
+    );
+  }
   return res;
 }

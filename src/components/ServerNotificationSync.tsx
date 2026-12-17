@@ -49,6 +49,7 @@ const TYPE_TO_CATEGORY: Record<string, NotificationCategory> = {
   FINANCE_TRANSACTION:   "administrative",
   DIARY_POSTED:          "communication",
   PRINCIPAL_ALERT:       "administrative",
+  SECURITY_ALERT:        "administrative",
 };
 
 /** ParentNotification.module → the bell's category vocabulary. */

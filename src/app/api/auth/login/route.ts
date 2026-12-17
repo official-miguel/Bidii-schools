@@ -52,6 +52,7 @@ import {
 } from "@/lib/rateLimit";
 import { phoneLookupVariants } from "@/lib/phone";
 import { tdAuthEnabled, verifyWithTd } from "@/lib/td-auth";
+import { alertFailedLogins, checkLoginDevice } from "@/lib/security-alerts";
 
 // ── Explicit user shape (role as plain string — avoids generated-enum issues) ─
 type UserRow = {
@@ -135,8 +136,18 @@ export async function POST(req: NextRequest) {
 
   // Every rejection for a bad credential goes through here, so recording the
   // failure in one place covers all of them.
-  const invalid = async () => {
-    await recordFailedLogin(ip, identifier).catch(() => {});
+  const invalid = async (forUser?: UserRow) => {
+    const record = await recordFailedLogin(ip, identifier).catch(() => null);
+    // A real account just got paused by repeated wrong passwords: tell its
+    // owner (once per pause). Unknown identifiers alert nobody.
+    if (forUser && record?.justLocked) {
+      await alertFailedLogins(
+        { id: forUser.id, email: forUser.email, role: forUser.role, schoolId: forUser.schoolId },
+        req,
+        record.identifierFailures,
+        record.lockMinutes
+      );
+    }
     return NextResponse.json({ error: "Incorrect email/phone or password." }, { status: 401 });
   };
 
@@ -184,14 +195,14 @@ export async function POST(req: NextRequest) {
             user = { ...candidate, mustChangePassword: false };
             passwordAlreadyVerified = true;
           } else if (td.reason !== "unavailable" && candidate.passwordFromTdAt) {
-            return invalid();
+            return invalid(candidate);
           }
         }
 
         if (!user) {
           if (!candidate.passwordHash) return invalid();
           const ok = await verifyPassword(password, candidate.passwordHash).catch(() => false);
-          if (!ok) return invalid();
+          if (!ok) return invalid(candidate);
           user = candidate;
           passwordAlreadyVerified = true;
         }
@@ -360,7 +371,7 @@ export async function POST(req: NextRequest) {
 
   // ── Password verification ─────────────────────────────────────────────────
   if (!passwordAlreadyVerified) {
-    if (!user.passwordHash) return invalid();
+    if (!user.passwordHash) return invalid(user);
     // Try the password as-is first. If that fails, also try without a leading
     // "@" — first-login accounts have the school slug hashed as the password
     // (e.g. "bidii"), but the UI hint and welcome email show "@bidii", so
@@ -369,7 +380,7 @@ export async function POST(req: NextRequest) {
       (await verifyPassword(password, user.passwordHash).catch(() => false)) ||
       (password.startsWith("@") &&
         (await verifyPassword(password.slice(1), user.passwordHash).catch(() => false)));
-    if (!valid) return invalid();
+    if (!valid) return invalid(user);
   }
 
   // ── Correct password: wipe the failure counters ───────────────────────────
@@ -404,6 +415,13 @@ export async function POST(req: NextRequest) {
     path:     "/",
     maxAge:   Math.floor(SESSION_TTL_MS / 1000),
   });
+
+  // Remember this device; alert the owner if it is one they've never used.
+  await checkLoginDevice(
+    { id: user.id, email: user.email, role: user.role, schoolId: user.schoolId },
+    req,
+    res
+  );
 
   return res;
 }

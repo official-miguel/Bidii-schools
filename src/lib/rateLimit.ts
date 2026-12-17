@@ -34,7 +34,7 @@ import { Redis }     from "@upstash/redis";
 
 let _redis: Redis | null = null;
 
-function getRedis(): Redis | null {
+export function getRedis(): Redis | null {
   if (_redis) return _redis;
   const url   = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -167,21 +167,39 @@ export async function checkLoginBlocked(
   return { blocked: false };
 }
 
+export interface FailedLoginRecord {
+  /** Failures on this account in the current window (0 if not counted). */
+  identifierFailures: number;
+  /** True exactly once: on the failure that just paused this account. */
+  justLocked: boolean;
+  /** How long the pause lasts, in minutes. */
+  lockMinutes: number;
+}
+
 /** Records one failed attempt. Best-effort — never breaks the login flow. */
-export async function recordFailedLogin(ip: string, identifier: string): Promise<void> {
+export async function recordFailedLogin(ip: string, identifier: string): Promise<FailedLoginRecord> {
+  const lockMinutes = Math.round(LOGIN_WINDOW_SECONDS / 60);
+  const none: FailedLoginRecord = { identifierFailures: 0, justLocked: false, lockMinutes };
   const redis = getRedis();
-  if (!redis) return;
+  if (!redis) return none;
   try {
-    await Promise.all(
+    const [identifierFailures] = await Promise.all(
       [identifierKey(identifier), ipKey(ip)].map(async (key) => {
         const n = await redis.incr(key);
         // Start the window on the first failure only, so the clock runs from
         // the first failure rather than being pushed back by each new one.
         if (n === 1) await redis.expire(key, LOGIN_WINDOW_SECONDS);
+        return n;
       })
     );
+    return {
+      identifierFailures,
+      justLocked: identifierFailures === MAX_FAILURES_PER_IDENTIFIER,
+      lockMinutes,
+    };
   } catch {
     // Swallow — a counter that cannot be written must not block a valid login.
+    return none;
   }
 }
 
