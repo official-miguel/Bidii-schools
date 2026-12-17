@@ -179,7 +179,21 @@ export function CTA({ href, children }: { href: string; children: React.ReactNod
 export function Code({ code }: { code: string }) {
   return (
     <Section style={{ margin: "24px 0", padding: "16px 0", backgroundColor: c.soft, borderRadius: 8, textAlign: "center" }}>
-      <Text style={{ margin: 0, fontFamily: "'Courier New', monospace", fontSize: 32, fontWeight: 700, letterSpacing: 8, color: c.ink }}>
+      {/* Codes are one unbroken number (spacing is CSS only), so copying gives
+          "372533", never "3 7 2 5 3 3"; user-select:all makes one tap select it
+          all in the mail apps that honour it (Apple Mail, iOS, Outlook). */}
+      <Text
+        style={{
+          margin: 0,
+          fontFamily: "'Courier New', monospace",
+          fontSize: 32,
+          fontWeight: 700,
+          letterSpacing: 8,
+          color: c.ink,
+          WebkitUserSelect: "all",
+          userSelect: "all",
+        }}
+      >
         {code}
       </Text>
     </Section>

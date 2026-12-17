@@ -88,7 +88,7 @@ export const passwordResetCode = {
   Component: function PasswordResetCode(p: PasswordResetCodeProps) {
     return (
       <Layout
-        preview={`Enter it to reset your password. It expires in ${p.expiresInMinutes} minutes.`}
+        preview={`Your ${BRAND.name} password reset code is ${p.code}. It expires in ${p.expiresInMinutes} minutes.`}
         reason={`You're receiving this because a password reset was requested for your ${BRAND.name} account.`}
       >
         <Title>Reset your password</Title>
