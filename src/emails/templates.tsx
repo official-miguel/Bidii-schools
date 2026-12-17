@@ -17,13 +17,15 @@ import {
   Greeting,
   Layout,
   P,
+  SecuritySettingsLink,
   SignOff,
   Title,
   WasntYou,
   appLink,
 } from "./components";
 
-export type SenderKind = "security" | "notification";
+/** security@ and notification@ always send; news@ honours unsubscribes. */
+export type SenderKind = "security" | "notification" | "news";
 
 // ---------------------------------------------------------------------------
 // Staff welcome: account created by the school
@@ -135,6 +137,7 @@ export const passwordChanged = {
         <Details rows={rows} />
         <P muted>If this was you, there&apos;s nothing else to do.</P>
         <WasntYou />
+        <SecuritySettingsLink />
         <SignOff />
       </Layout>
     );
@@ -166,6 +169,7 @@ export const newLogin = {
         <Details rows={rows} />
         <P muted>If this was you, you can ignore this email.</P>
         <WasntYou />
+        <SecuritySettingsLink />
         <SignOff />
       </Layout>
     );
@@ -201,6 +205,7 @@ export const failedLogin = {
         <Details rows={rows} />
         <P>If this wasn&apos;t you, reset your password to keep your account safe.</P>
         <CTA href={appLink("/forgot-password")}>Reset password</CTA>
+        <SecuritySettingsLink />
         <SignOff />
       </Layout>
     );

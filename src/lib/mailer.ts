@@ -12,6 +12,10 @@
  *   EMAIL_SENDING_DOMAIN  optional, default "mail.bidiischools.co.ke"
  *   EMAIL_REPLY_TO        optional, default "support@bidiischools.co.ke"
  *
+ * News emails (sender "news"): skipped for anyone who unsubscribed (and when
+ * that can't be checked), and sent with an Unsubscribe link in the footer plus
+ * List-Unsubscribe headers. Security and notification emails always send.
+ *
  * Never throws: email is a side effect of login/reset/etc. and must not break
  * the request that triggered it.
  */
@@ -21,6 +25,7 @@ import { Resend } from "resend";
 import { BRAND } from "@/emails/components";
 import { BIDII_LOGO_PNG_BASE64 } from "@/emails/logo";
 import type { SenderKind } from "@/emails/templates";
+import { isUnsubscribedFromNews, listUnsubscribeHeaders, unsubscribeUrl } from "@/lib/email-preferences";
 
 let client: Resend | null | undefined;
 function getClient(): Resend | null {
@@ -61,6 +66,19 @@ export async function sendTemplate<P>(
   const resend = getClient();
   if (!resend) return { status: "SKIPPED", error: "RESEND_API_KEY not set" };
 
+  // News emails: respect unsubscribes, and give mail apps an Unsubscribe button.
+  let headers: Record<string, string> | undefined;
+  if (template.sender === "news") {
+    const unsubscribed = await isUnsubscribedFromNews(to);
+    if (unsubscribed !== false) {
+      return { status: "SKIPPED", error: unsubscribed ? "unsubscribed" : "unsubscribe status unavailable" };
+    }
+    const url = unsubscribeUrl(to);
+    headers = listUnsubscribeHeaders(to) ?? undefined;
+    if (!url || !headers) return { status: "SKIPPED", error: "unsubscribe links unavailable (SESSION_SECRET not set)" };
+    props = { ...props, unsubscribeUrl: url };
+  }
+
   const domain = process.env.EMAIL_SENDING_DOMAIN?.trim() || "mail.bidiischools.co.ke";
   const replyTo = options.replyTo ?? (process.env.EMAIL_REPLY_TO?.trim() || "support@bidiischools.co.ke");
 
@@ -72,6 +90,7 @@ export async function sendTemplate<P>(
         replyTo,
         subject: template.subject(props),
         react: template.Component(props),
+        headers,
         attachments: [
           {
             filename: "bidii-logo.png",

@@ -19,6 +19,7 @@
 import { useState, useEffect, FormEvent, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/Logo";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { Mail, Lock, School, Eye, EyeOff, Loader2 } from "lucide-react";
 
 const inputCls =
@@ -41,7 +42,8 @@ function LoginForm() {
   const _router = useRouter();
   const params = useSearchParams();
   const notice = params.get("notice");
-  const nextPath = params.get("next");
+  // Only same-site paths: see safeNextPath.
+  const nextPath = safeNextPath(params.get("next"));
 
   const [identifier,  setIdentifier]  = useState("");
   const [password,    setPassword]    = useState("");

@@ -28,6 +28,9 @@ export const BRAND = {
   address: "Nairobi, Kenya",
   appUrl: (process.env.NEXT_PUBLIC_APP_URL ?? "https://app.bidiischools.co.ke").replace(/\/$/, ""),
   websiteUrl: "https://www.bidiischools.co.ke",
+  /** The website is one page: Help is its FAQ, legal pages open by ?legal=. */
+  helpUrl: "https://www.bidiischools.co.ke/#faq",
+  privacyUrl: "https://www.bidiischools.co.ke/?legal=privacy",
   logoContentId: "bidii-logo",
   colors: {
     primary: "#2c7f7e",
@@ -53,10 +56,12 @@ export interface LayoutProps {
   preview: string;
   /** Why the person got this email, shown in the footer. */
   reason: string;
+  /** News and update emails only: adds the Unsubscribe link (see src/lib/email-preferences.ts). */
+  unsubscribeUrl?: string;
   children: React.ReactNode;
 }
 
-export function Layout({ preview, reason, children }: LayoutProps) {
+export function Layout({ preview, reason, unsubscribeUrl, children }: LayoutProps) {
   const footerText: React.CSSProperties = { margin: "8px 0 0", fontSize: 12, lineHeight: "18px", color: c.muted };
   return (
     <Html lang="en">
@@ -108,13 +113,21 @@ export function Layout({ preview, reason, children }: LayoutProps) {
             </Text>
             <Text style={footerText}>{reason}</Text>
             <Text style={footerText}>
-              <Link href={BRAND.websiteUrl} style={{ color: c.muted, textDecoration: "underline" }}>
+              <Link href={BRAND.helpUrl} style={{ color: c.muted, textDecoration: "underline" }}>
                 Help
               </Link>
               {" · "}
-              <Link href={`${BRAND.websiteUrl}/privacy`} style={{ color: c.muted, textDecoration: "underline" }}>
+              <Link href={BRAND.privacyUrl} style={{ color: c.muted, textDecoration: "underline" }}>
                 Privacy
               </Link>
+              {unsubscribeUrl ? (
+                <>
+                  {" · "}
+                  <Link href={unsubscribeUrl} style={{ color: c.muted, textDecoration: "underline" }}>
+                    Unsubscribe
+                  </Link>
+                </>
+              ) : null}
             </Text>
           </Section>
         </Container>
@@ -241,6 +254,19 @@ export function WasntYou() {
         now and tell your school administrator.
       </Text>
     </Section>
+  );
+}
+
+/** "Review your security settings": the account page every role can open. */
+export function SecuritySettingsLink() {
+  return (
+    <Text style={{ margin: "12px 0", fontSize: 14, lineHeight: "22px", color: c.muted }}>
+      You can{" "}
+      <Link href={appLink("/account/security")} style={{ color: c.primary, fontWeight: 600, textDecoration: "underline" }}>
+        review your security settings
+      </Link>{" "}
+      at any time.
+    </Text>
   );
 }
 
