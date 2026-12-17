@@ -4,11 +4,12 @@
  * Step 1 of the forgot-password OTP flow.
  *
  * • Resolves the identifier to a User (same logic as login).
- * • Looks up the user's phone number (Teacher.phone or Parent.phone).
  * • Rate-limits: max 3 requests per 15 min per identifier (fail-closed).
  * • Generates a 6-digit OTP, bcrypt-hashes it, stores in PasswordResetOtp.
- * • Sends via dispatchPlatformSms — the platform OTP account, never the
- *   school's own SMS credentials.
+ * • Sends it where the person asked from: typed an email → the code is
+ *   emailed (Resend, Bidii's own domain); typed a phone → SMS via
+ *   dispatchPlatformSms (the platform OTP account, never the school's own
+ *   SMS credentials) to Teacher.phone / Parent.phone.
  * • Always returns the same generic success response to prevent enumeration.
  */
 
@@ -17,7 +18,9 @@ import { z }                                    from "zod";
 import bcrypt                                   from "bcryptjs";
 import { randomInt }                            from "crypto";
 import { prisma }                               from "@/lib/prisma";
-import { resolveUserByIdentifier, resolveUserPhone } from "@/lib/identity";
+import { resolveUserByIdentifier, resolveUserPhone, resolveDisplayName } from "@/lib/identity";
+import { maskEmail, resendConfigured, sendTemplate } from "@/lib/mailer";
+import { passwordResetCode }                    from "@/emails/templates";
 import { checkOtpRequestRateLimit }             from "@/lib/rateLimit";
 import { dispatchPlatformSms }                  from "@/lib/messaging/dispatch";
 import { tdAuthEnabled }                        from "@/lib/td-auth";
@@ -66,14 +69,37 @@ export async function POST(req: NextRequest) {
   // Super admins reset their shared password in the Trillionaire Designs app.
   if (user.role === "SUPER_ADMIN" && tdAuthEnabled()) return GENERIC_OK();
 
-  // ── Resolve phone ─────────────────────────────────────────────────────────
-  const phone = await resolveUserPhone(user.id, user.role);
-  if (!phone) return GENERIC_OK(); // no phone on file — generic response
-
-  // ── Generate + store OTP ──────────────────────────────────────────────────
+  // ── Generate the OTP ──────────────────────────────────────────────────────
   const otp       = String(randomInt(100000, 1000000)); // 6 digits, CSPRNG
   const otpHash   = await bcrypt.hash(otp, 12);
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+  // ── Email channel: the person typed their email address ──────────────────
+  // The code goes to the address they typed, the same way the SMS path sends
+  // it to the phone they typed. Parents have no email, so they always get SMS.
+  const userEmail = user.email?.trim();
+  if (identifier.includes("@") && userEmail && resendConfigured()) {
+    const [, emailResult] = await Promise.all([
+      prisma.passwordResetOtp.create({
+        // `phone` holds the recipient this code went to (here, the email).
+        data: { userId: user.id, phone: userEmail, otpHash, expiresAt },
+      }),
+      sendTemplate(
+        passwordResetCode,
+        userEmail,
+        { name: await resolveDisplayName(user.id, user.role), code: otp, expiresInMinutes: 10 },
+        { tag: "security_password-reset" }
+      ),
+    ]);
+    if (emailResult.status === "FAILED") {
+      console.error(`[forgot-password] OTP email to ${maskEmail(userEmail)} failed: ${emailResult.error}`);
+    }
+    return GENERIC_OK();
+  }
+
+  // ── SMS channel ───────────────────────────────────────────────────────────
+  const phone = await resolveUserPhone(user.id, user.role);
+  if (!phone) return GENERIC_OK(); // no phone on file — generic response
 
   // Storing the OTP and sending the SMS don't depend on each other's result,
   // so they run concurrently instead of back-to-back — the DB write used to

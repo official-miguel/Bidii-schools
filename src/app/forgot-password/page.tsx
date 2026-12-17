@@ -5,7 +5,8 @@
  *
  * Two-step forgot-password flow:
  *   Step 1 — Enter email/phone + optional school slug (mirrors login UX).
- *   Step 2 — Enter the 6-digit OTP sent to the user's phone.
+ *   Step 2 — Enter the 6-digit OTP, sent by email if they typed an email
+ *            address, or by SMS if they typed a phone number.
  *
  * On success, hard-navigates to redirectTo (the user's role dashboard).
  * ForcePasswordChangeModal appears immediately because mustChangePassword
@@ -41,6 +42,9 @@ function ForgotPasswordForm() {
 
   // Step 2 state
   const [otp, setOtp] = useState("");
+
+  // Where the code goes: typed an email → email, typed a phone → SMS.
+  const viaEmail = identifier.includes("@");
 
   // Shared state
   const [step,    setStep]    = useState<1 | 2>(1);
@@ -103,7 +107,7 @@ function ForgotPasswordForm() {
     }
 
     if (trimOtp.length !== 6 || !/^\d{6}$/.test(trimOtp)) {
-      setError("Enter the 6-digit code sent to your phone.");
+      setError(viaEmail ? "Enter the 6-digit code sent to your email." : "Enter the 6-digit code sent to your phone.");
       return;
     }
 
@@ -157,8 +161,10 @@ function ForgotPasswordForm() {
           </h1>
           <p className="text-slate dark:text-white/50 text-sm mt-1 text-center px-4">
             {step === 1
-              ? "We'll send a one-time code to your registered phone number."
-              : `A 6-digit code was sent to the phone number on your account.`}
+              ? "We'll send a one-time code to your email or phone, whichever you enter."
+              : viaEmail
+                ? "If that email is on an account, we sent it a 6-digit code. Check your inbox and spam folder."
+                : "A 6-digit code was sent to the phone number on your account."}
           </p>
         </div>
 

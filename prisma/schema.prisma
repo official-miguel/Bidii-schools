@@ -4530,7 +4530,7 @@ model PlatformSmsConfig {
 model PasswordResetOtp {
   id         String    @id @default(cuid())
   userId     String
-  phone      String // resolved recipient phone at request time
+  phone      String // recipient at request time: the phone (SMS) or, for email resets, the email address
   otpHash    String // bcrypt hash of the 6-digit code, never store plaintext
   expiresAt  DateTime
   attempts   Int       @default(0)

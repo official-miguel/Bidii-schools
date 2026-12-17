@@ -187,6 +187,29 @@ export async function resolveUserByIdentifier(
  * regardless of which format the number was originally saved in.
  * Returns null if no phone is on file.
  */
+/**
+ * First name to greet someone with in emails ("Hi Achieng,"), from wherever
+ * their name is stored for their role. Returns null when none is on file.
+ * Never throws: a greeting is not worth failing an email over.
+ */
+export async function resolveDisplayName(userId: string, role: string): Promise<string | null> {
+  try {
+    let full: string | null | undefined;
+    if (role === "PARENT") {
+      full = (await prisma.parent.findFirst({ where: { userId }, select: { name: true } }))?.name;
+    } else if (role === "SUPER_ADMIN") {
+      full = (await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name;
+    } else {
+      full = (await prisma.teacher.findFirst({ where: { userId }, select: { fullName: true } }))?.fullName;
+    }
+    // Skip titles so "Mr. John Otieno" greets as "John".
+    const parts = (full ?? "").trim().split(/\s+/).filter((w) => !/^(mr|mrs|ms|miss|dr|prof|mwalimu)\.?$/i.test(w));
+    return parts[0] || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveUserPhone(userId: string, role: string): Promise<string | null> {
   if (role === "PARENT") {
     const parent = await prisma.parent.findFirst({
