@@ -16,7 +16,8 @@
  * existing ForcePasswordChangeModal + /api/auth/change-password, unchanged.
  */
 
-import { useState, FormEvent, Suspense } from "react";
+import { useState, useEffect, FormEvent, Suspense } from "react";
+import { takeEmailPrefill } from "@/lib/email-prefill";
 import { useSearchParams }               from "next/navigation";
 import { Logo }                          from "@/components/Logo";
 import { Mail, School, Loader2, ArrowLeft, KeyRound } from "lucide-react";
@@ -37,6 +38,12 @@ function ForgotPasswordForm() {
 
   // Step 1 state
   const [identifier, setIdentifier] = useState(prefill);
+
+  // Email links carry the address in #email=… (kept out of server logs).
+  useEffect(() => {
+    const fromLink = takeEmailPrefill();
+    if (fromLink) setIdentifier(fromLink);
+  }, []);
   const [schoolSlug, setSchoolSlug] = useState("");
   const [needsSlug,  setNeedsSlug]  = useState(false);
 

@@ -20,6 +20,7 @@ import { useState, useEffect, FormEvent, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { safeNextPath } from "@/lib/safe-redirect";
+import { takeEmailPrefill } from "@/lib/email-prefill";
 import { Mail, Lock, School, Eye, EyeOff, Loader2 } from "lucide-react";
 
 const inputCls =
@@ -73,6 +74,9 @@ function LoginForm() {
       const saved = sessionStorage.getItem("bidii_login_id");
       if (saved) setIdentifier(saved);
     } catch { /* ignore */ }
+    // An email link's address (#email=…) wins over a remembered one.
+    const fromLink = takeEmailPrefill();
+    if (fromLink) setIdentifier(fromLink);
   }, []);
 
   async function handleSubmit(e: FormEvent) {

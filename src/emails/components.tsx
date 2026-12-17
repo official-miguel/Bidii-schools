@@ -7,6 +7,7 @@
  */
 
 import * as React from "react";
+import { withEmailPrefill } from "../lib/email-prefill";
 import { Body } from "@react-email/body";
 import { Button } from "@react-email/button";
 import { Column } from "@react-email/column";
@@ -46,6 +47,17 @@ export const BRAND = {
 };
 
 const c = BRAND.colors;
+
+/**
+ * Who the email is going to. The mailer provides it so links to pages that
+ * ask for an email (sign-in, password reset) open with it filled in.
+ */
+export const RecipientEmail = React.createContext<string | null>(null);
+
+/** An app link that opens with the recipient's email filled in. Use inside rendered components. */
+export function usePrefilledLink(path: string): string {
+  return withEmailPrefill(appLink(path), React.useContext(RecipientEmail));
+}
 
 export function appLink(path: string): string {
   return path.startsWith("http") ? path : `${BRAND.appUrl}${path}`;
@@ -248,7 +260,7 @@ export function WasntYou() {
     >
       <Text style={{ margin: "10px 0", fontSize: 14, lineHeight: "22px", color: "#7f1d1d" }}>
         <strong>Wasn&apos;t you?</strong> Someone may have your password.{" "}
-        <Link href={appLink("/forgot-password")} style={{ fontWeight: 600, color: "#b91c1c", textDecoration: "underline" }}>
+        <Link href={usePrefilledLink("/forgot-password")} style={{ fontWeight: 600, color: "#b91c1c", textDecoration: "underline" }}>
           Reset your password
         </Link>{" "}
         now and tell your school administrator.
@@ -262,12 +274,17 @@ export function SecuritySettingsLink() {
   return (
     <Text style={{ margin: "12px 0", fontSize: 14, lineHeight: "22px", color: c.muted }}>
       You can{" "}
-      <Link href={appLink("/account/security")} style={{ color: c.primary, fontWeight: 600, textDecoration: "underline" }}>
+      <Link href={usePrefilledLink("/account/security")} style={{ color: c.primary, fontWeight: 600, textDecoration: "underline" }}>
         review your security settings
       </Link>{" "}
       at any time.
     </Text>
   );
+}
+
+/** A button to an app page that opens with the recipient's email filled in. */
+export function AppCTA({ path, children }: { path: string; children: React.ReactNode }) {
+  return <CTA href={usePrefilledLink(path)}>{children}</CTA>;
 }
 
 export function Divider() {
@@ -280,7 +297,8 @@ export function FallbackLink({ href }: { href: string }) {
       Button not working? Paste this link into your browser:
       <br />
       <Link href={href} style={{ color: c.muted, textDecoration: "underline" }}>
-        {href}
+        {/* Show the link without the #email=… prefill; the link itself keeps it. */}
+        {href.split("#")[0]}
       </Link>
     </Text>
   );

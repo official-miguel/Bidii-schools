@@ -23,6 +23,7 @@ import { getSchoolIntegrationKey } from "./integrations";
 import { prisma } from "./prisma";
 import { resendConfigured, sendTemplate } from "./mailer";
 import { staffWelcome } from "@/emails/templates";
+import { withEmailPrefill } from "./email-prefill";
 
 // ---------------------------------------------------------------------------
 // SMTP config resolution
@@ -246,7 +247,7 @@ function buildWelcomeHtml(v: TemplateVars): string {
       <li>Once your password is changed you will have full access to your dashboard.</li>
     </ul>
     <div class="cta">
-      <a href="${v.loginUrl}">Sign in to Bidii</a>
+      <a href="${escapeHtml(withEmailPrefill(v.loginUrl, v.email))}">Sign in to Bidii</a>
     </div>
     <p class="intro" style="margin-bottom:0">
       If you didn&rsquo;t expect this email, please contact your school administrator.
@@ -273,7 +274,7 @@ Your staff account has been created. Use the credentials below to sign in.
 IMPORTANT: This one-time password expires on first login. You will be
 required to set a permanent password before accessing your dashboard.
 
-Sign in here: ${v.loginUrl}
+Sign in here: ${withEmailPrefill(v.loginUrl, v.email)}
 
 Steps:
 1. Open the link above and enter your email and one-time password.

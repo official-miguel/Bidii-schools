@@ -23,6 +23,7 @@
 
 import { useState, useEffect, FormEvent, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { takeEmailPrefill } from "@/lib/email-prefill";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import {
@@ -91,6 +92,9 @@ function StaffLoginForm() {
     } catch {
       /* ignore */
     }
+    // An email link's address (#email=…) wins over a remembered one.
+    const fromLink = takeEmailPrefill();
+    if (fromLink) setIdentifier(fromLink);
   }, []);
 
   async function handleSubmit(e: FormEvent) {

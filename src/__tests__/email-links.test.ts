@@ -65,3 +65,21 @@ describe("unsubscribe tokens", () => {
     expect(headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
   });
 });
+
+describe("withEmailPrefill", () => {
+  const { withEmailPrefill } = require("@/lib/email-prefill") as typeof import("@/lib/email-prefill");
+
+  it("adds the address after #, never in the query string", () => {
+    expect(withEmailPrefill("https://app.bidiischools.co.ke/forgot-password", "jane.doe+1@school.ac.ke")).toBe(
+      "https://app.bidiischools.co.ke/forgot-password#email=jane.doe%2B1%40school.ac.ke"
+    );
+    expect(withEmailPrefill("https://app.bidiischools.co.ke/login?next=%2Fparent", "a@b.co")).toBe(
+      "https://app.bidiischools.co.ke/login?next=%2Fparent#email=a%40b.co"
+    );
+  });
+
+  it("leaves links alone when there's no address", () => {
+    expect(withEmailPrefill("https://app.bidiischools.co.ke/login", null)).toBe("https://app.bidiischools.co.ke/login");
+    expect(withEmailPrefill("https://app.bidiischools.co.ke/login", "not-an-email")).toBe("https://app.bidiischools.co.ke/login");
+  });
+});

@@ -22,7 +22,7 @@
 
 import * as React from "react";
 import { Resend } from "resend";
-import { BRAND } from "@/emails/components";
+import { BRAND, RecipientEmail } from "@/emails/components";
 import { BIDII_LOGO_PNG_BASE64 } from "@/emails/logo";
 import type { SenderKind } from "@/emails/templates";
 import { isUnsubscribedFromNews, listUnsubscribeHeaders, unsubscribeUrl } from "@/lib/email-preferences";
@@ -89,7 +89,8 @@ export async function sendTemplate<P>(
         to,
         replyTo,
         subject: template.subject(props),
-        react: template.Component(props),
+        // The recipient, so links to sign-in/reset pages open with their email filled in.
+        react: React.createElement(RecipientEmail.Provider, { value: to }, template.Component(props)),
         headers,
         attachments: [
           {

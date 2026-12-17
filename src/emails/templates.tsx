@@ -9,6 +9,7 @@
 
 import * as React from "react";
 import {
+  AppCTA,
   BRAND,
   CTA,
   Code,
@@ -21,8 +22,8 @@ import {
   SignOff,
   Title,
   WasntYou,
-  appLink,
 } from "./components";
+import { withEmailPrefill } from "../lib/email-prefill";
 
 /** security@ and notification@ always send; news@ honours unsubscribes. */
 export type SenderKind = "security" | "notification" | "news";
@@ -62,12 +63,12 @@ export const staffWelcome = {
             ["First-time password", <span key="pw" style={{ fontFamily: "'Courier New', monospace" }}>{p.firstPassword}</span>],
           ]}
         />
-        <CTA href={p.loginUrl}>Sign in to {BRAND.name}</CTA>
+        <CTA href={withEmailPrefill(p.loginUrl, p.email)}>Sign in to {BRAND.name}</CTA>
         <P muted>
           The first-time password stops working once you set your own. If you weren&apos;t expecting this email,
           contact {p.schoolName}.
         </P>
-        <FallbackLink href={p.loginUrl} />
+        <FallbackLink href={withEmailPrefill(p.loginUrl, p.email)} />
         <SignOff />
       </Layout>
     );
@@ -204,7 +205,7 @@ export const failedLogin = {
         </P>
         <Details rows={rows} />
         <P>If this wasn&apos;t you, reset your password to keep your account safe.</P>
-        <CTA href={appLink("/forgot-password")}>Reset password</CTA>
+        <AppCTA path="/forgot-password">Reset password</AppCTA>
         <SecuritySettingsLink />
         <SignOff />
       </Layout>
